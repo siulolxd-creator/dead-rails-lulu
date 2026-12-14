@@ -31,7 +31,7 @@ interface FloatingText {
 }
 
 interface SpeechBubble {
-  target: "wolf" | "lulu";
+  target: "wolf" | "lulu" | "apex";
   text: string;
   timer: number;
 }
@@ -73,6 +73,8 @@ interface GameStats {
   rage: number;
   bloodMoon: boolean;
   bloodMoonTimer: number;
+  hypeActive: boolean;
+  hypeTimer: number;
   chargePercent: number;
   inRange: boolean;
 }
@@ -106,6 +108,12 @@ const LULU_TAUNT_LINES = [
   "You'll never catch Zero!",
   "I command you to—",
   "Too slow, Papa!",
+];
+
+const APEX_LINES = [
+  "AFGHANISTAN ZINDABAD!",
+  "ALL HAIL GT SCANS!",
+  "COME TO PAPA APEX!",
 ];
 
 const HIT_WORDS = [
@@ -143,6 +151,8 @@ export default function DeadRailsLuluPage() {
     rage: 0,
     bloodMoon: false,
     bloodMoonTimer: 0,
+    hypeActive: false,
+    hypeTimer: 0,
     chargePercent: 0,
     inRange: false,
   });
@@ -221,6 +231,19 @@ export default function DeadRailsLuluPage() {
     bloodMoon: false,
     bloodMoonTimer: 0,
 
+    apex: {
+      x: 135,
+      y: GROUND_Y,
+      vx: 0,
+      vy: 0,
+      facing: 1 as 1 | -1,
+      walkPhase: 0,
+      onGround: true,
+      cheerTimer: 0,
+      hypeTimer: 0,
+      lineIndex: 0,
+    },
+
     particles: [] as Particle[],
     floatingTexts: [] as FloatingText[],
     beltTrails: [] as BeltTrail[],
@@ -243,7 +266,7 @@ export default function DeadRailsLuluPage() {
   }, [voiceEnabled]);
 
   const speakVoiceline = useCallback(
-    (text: string, who: "wolf" | "lulu", force = false) => {
+    (text: string, who: "wolf" | "lulu" | "apex", force = false) => {
       if (!voiceEnabledRef.current || typeof window === "undefined") return;
       if (!("speechSynthesis" in window)) return;
       const now = performance.now();
@@ -253,8 +276,8 @@ export default function DeadRailsLuluPage() {
         window.speechSynthesis.cancel();
         const spoken = text.replace(/\*/g, "").trim();
         const utter = new SpeechSynthesisUtterance(spoken);
-        utter.rate = who === "wolf" ? 1.05 : 1.2;
-        utter.pitch = who === "wolf" ? 0.52 : 1.38;
+        utter.rate = who === "wolf" ? 1.05 : who === "apex" ? 1.12 : 1.2;
+        utter.pitch = who === "wolf" ? 0.52 : who === "apex" ? 0.96 : 1.38;
         utter.volume = 0.95;
         window.speechSynthesis.speak(utter);
       } catch {
@@ -277,7 +300,16 @@ export default function DeadRailsLuluPage() {
   }, []);
 
   const playSound = useCallback(
-    (type: "whip" | "slap" | "mega" | "boing" | "bloodmoon" | "geass") => {
+    (
+      type:
+        | "whip"
+        | "slap"
+        | "mega"
+        | "boing"
+        | "bloodmoon"
+        | "geass"
+        | "hype"
+    ) => {
       if (!soundEnabledRef.current || typeof window === "undefined") return;
       try {
         const AudioCtx =
@@ -393,6 +425,23 @@ export default function DeadRailsLuluPage() {
           gain.connect(ctx.destination);
           osc.start(now);
           osc.stop(now + 0.23);
+        } else if (type === "hype") {
+          const notes = [440, 554.37, 659.25];
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+            gain.gain.setValueAtTime(0.18, now + idx * 0.06);
+            gain.gain.exponentialRampToValueAtTime(
+              0.001,
+              now + idx * 0.06 + 0.25
+            );
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + idx * 0.06);
+            osc.stop(now + idx * 0.06 + 0.26);
+          });
         }
       } catch {
         // Ignore audio errors on restricted devices
@@ -444,6 +493,59 @@ export default function DeadRailsLuluPage() {
     };
     speakVoiceline(line, isWolf ? "wolf" : "lulu", true);
   }, [speakVoiceline]);
+
+  const triggerApexHype = useCallback(() => {
+    const g = gameRef.current;
+    const a = g.apex;
+    const line = APEX_LINES[a.lineIndex % APEX_LINES.length];
+    a.lineIndex += 1;
+    a.cheerTimer = 1.4;
+    a.hypeTimer = 6.5;
+    if (a.onGround) {
+      a.vy = -420;
+      a.onGround = false;
+    }
+    if (!g.bloodMoon) {
+      g.rage = Math.min(100, g.rage + 28);
+    }
+    g.speech = {
+      target: "apex",
+      text: line,
+      timer: 2.3,
+    };
+    g.floatingTexts.push({
+      x: g.wolf.x,
+      y: g.wolf.y - 210,
+      vy: -75,
+      text: "APEX HYPE BOOST! +SPEED & +RAGE",
+      color: "#34d399",
+      stroke: "#091711",
+      scale: 0.95,
+      life: 1.15,
+      maxLife: 1.15,
+    });
+    for (let i = 0; i < 20; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const mag = 160 + Math.random() * 210;
+      const colors = ["#10b981", "#f59e0b", "#ef4444", "#ffffff"];
+      g.particles.push({
+        x: a.x,
+        y: a.y - 110,
+        vx: Math.cos(ang) * mag,
+        vy: Math.sin(ang) * mag - 110,
+        size: 6 + Math.random() * 5,
+        color: colors[i % colors.length],
+        alpha: 1,
+        life: 0.65,
+        maxLife: 0.65,
+        shape: "star",
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 12,
+      });
+    }
+    playSound("hype");
+    speakVoiceline(line, "apex", true);
+  }, [playSound, speakVoiceline]);
 
   const triggerBloodMoon = useCallback(() => {
     const g = gameRef.current;
@@ -500,6 +602,13 @@ export default function DeadRailsLuluPage() {
     g.lulu.groundedCount = 0;
     g.lulu.hurtTimer = 0;
     g.lulu.stunTimer = 0;
+    g.apex.x = 135;
+    g.apex.y = GROUND_Y;
+    g.apex.vx = 0;
+    g.apex.vy = 0;
+    g.apex.onGround = true;
+    g.apex.cheerTimer = 0;
+    g.apex.hypeTimer = 0;
     g.particles = [];
     g.floatingTexts = [];
     g.beltTrails = [];
@@ -536,6 +645,9 @@ export default function DeadRailsLuluPage() {
       if (e.code === "KeyV" && !e.repeat) {
         triggerTauntVoiceline();
       }
+      if (e.code === "KeyH" && !e.repeat) {
+        triggerApexHype();
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -554,6 +666,7 @@ export default function DeadRailsLuluPage() {
   }, [
     releaseSwing,
     startCharge,
+    triggerApexHype,
     triggerBloodMoon,
     triggerTauntVoiceline,
     triggerWolfJump,
@@ -673,7 +786,12 @@ export default function DeadRailsLuluPage() {
       ctx.restore();
     };
 
-    const drawSpeechBubble = (x: number, y: number, text: string, isWolf: boolean) => {
+    const drawSpeechBubble = (
+      x: number,
+      y: number,
+      text: string,
+      speaker: "wolf" | "lulu" | "apex"
+    ) => {
       ctx.save();
       ctx.font = "800 14px system-ui, sans-serif";
       const textW = ctx.measureText(text).width;
@@ -682,8 +800,18 @@ export default function DeadRailsLuluPage() {
       const bx = Math.max(16, Math.min(CANVAS_W - w - 16, x - w / 2));
       const by = Math.max(18, y - h);
 
-      ctx.fillStyle = isWolf ? "#1d0d13" : "#faf5ff";
-      ctx.strokeStyle = isWolf ? "#ff3b5c" : "#8b5cf6";
+      ctx.fillStyle =
+        speaker === "wolf"
+          ? "#1d0d13"
+          : speaker === "apex"
+            ? "#092117"
+            : "#faf5ff";
+      ctx.strokeStyle =
+        speaker === "wolf"
+          ? "#ff3b5c"
+          : speaker === "apex"
+            ? "#10b981"
+            : "#8b5cf6";
       ctx.lineWidth = 2.5;
       drawRoundedRect(bx, by, w, h, 10);
       ctx.fill();
@@ -698,7 +826,12 @@ export default function DeadRailsLuluPage() {
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isWolf ? "#ffe4e9" : "#1f1235";
+      ctx.fillStyle =
+        speaker === "wolf"
+          ? "#ffe4e9"
+          : speaker === "apex"
+            ? "#d1fae5"
+            : "#1f1235";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
@@ -894,6 +1027,194 @@ export default function DeadRailsLuluPage() {
       ctx.textAlign = "center";
       ctx.fillText("DEAD RAILS", 28, 3);
       ctx.restore();
+    };
+
+    const drawApex = () => {
+      const g = gameRef.current;
+      const a = g.apex;
+      const isCheering = a.cheerTimer > 0 || a.hypeTimer > 0;
+
+      ctx.save();
+      ctx.translate(a.x, a.y);
+
+      const shadowScale = Math.max(0.45, 1 - (GROUND_Y - a.y) / 240);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+      ctx.beginPath();
+      ctx.ellipse(
+        0,
+        GROUND_Y - a.y + 6,
+        32 * shadowScale,
+        9 * shadowScale,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      if (a.hypeTimer > 0) {
+        const auraR = 54 + Math.sin(g.time * 10) * 6;
+        const grad = ctx.createRadialGradient(0, -76, 10, 0, -76, auraR);
+        grad.addColorStop(0, "rgba(16, 185, 129, 0.38)");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, -76, auraR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.scale(a.facing, 1);
+      const walkSwing = Math.abs(a.vx) > 15 ? Math.sin(a.walkPhase) * 14 : 0;
+      const cheerBob = isCheering
+        ? Math.sin(g.time * 14) * 4
+        : Math.sin(g.time * 4) * 1.5;
+
+      ctx.strokeStyle = "#e7dfd1";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-8, -36);
+      ctx.lineTo(-10 - walkSwing, -5);
+      ctx.moveTo(8, -36);
+      ctx.lineTo(10 + walkSwing, -5);
+      ctx.stroke();
+
+      ctx.fillStyle = "#5c341d";
+      ctx.beginPath();
+      ctx.ellipse(-10 - walkSwing, -2, 10, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(10 + walkSwing, -2, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(0, cheerBob);
+
+      ctx.fillStyle = "#f4ede0";
+      drawRoundedRect(-20, -98, 40, 68, 9);
+      ctx.fill();
+      ctx.strokeStyle = "#c9bba3";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = "#1d2a3a";
+      drawRoundedRect(-21, -98, 42, 48, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#eab308";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(-13, -95, 4, 42);
+      ctx.fillRect(9, -95, 4, 42);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-2, -92, 4, 34);
+
+      const leftArmAng = isCheering
+        ? -2.2 + Math.sin(g.time * 18) * 0.3
+        : -0.35;
+      ctx.save();
+      ctx.translate(-19, -86);
+      ctx.rotate(leftArmAng);
+      ctx.strokeStyle = "#f4ede0";
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-4, 32);
+      ctx.stroke();
+      ctx.fillStyle = "#d9a074";
+      ctx.beginPath();
+      ctx.arc(-4, 35, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const bannerWave = isCheering
+        ? Math.sin(g.time * 16) * 0.25
+        : Math.sin(g.time * 4) * 0.08;
+      ctx.save();
+      ctx.translate(19, -86);
+      ctx.rotate(-0.85 + bannerWave);
+      ctx.strokeStyle = "#f4ede0";
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(14, 24);
+      ctx.stroke();
+      ctx.fillStyle = "#d9a074";
+      ctx.beginPath();
+      ctx.arc(16, 26, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.translate(16, 26);
+      ctx.rotate(0.7);
+      ctx.strokeStyle = "#a16207";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 14);
+      ctx.lineTo(0, -82);
+      ctx.stroke();
+
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.arc(0, -84, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const flutter = Math.sin(g.time * 11) * 7;
+      ctx.fillStyle = "#18181b";
+      ctx.fillRect(2, -80, 18, 34);
+      ctx.fillStyle = "#dc2626";
+      ctx.fillRect(20, -80 + flutter * 0.25, 18, 34);
+      ctx.fillStyle = "#15803d";
+      ctx.fillRect(38, -80 + flutter * 0.55, 18, 34);
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.arc(29, -63 + flutter * 0.25, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = "#dfa578";
+      ctx.beginPath();
+      ctx.arc(0, -118, 21, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#7c4a26";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = "#1e1612";
+      ctx.beginPath();
+      ctx.arc(0, -114, 19, 0.22 * Math.PI, 0.78 * Math.PI);
+      ctx.fill();
+
+      ctx.fillStyle = "#141013";
+      ctx.beginPath();
+      ctx.arc(-6, -121, 2.7, 0, Math.PI * 2);
+      ctx.arc(7, -121, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(1, -113, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+
+      ctx.fillStyle = "#9a6f47";
+      ctx.beginPath();
+      ctx.ellipse(0, -138, 24, 10, -0.06, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#7c5534";
+      drawRoundedRect(-24, -141, 48, 11, 5);
+      ctx.fill();
+      ctx.strokeStyle = "#593b22";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.restore();
+      ctx.restore();
+
+      drawNameplate(
+        a.x,
+        a.y - 178 + Math.sin(g.time * 4 + 2) * 3,
+        "Apex",
+        a.hypeTimer > 0 ? "#34d399" : "#10b981",
+        a.hypeTimer > 0 ? "#10b981" : "rgba(16, 185, 129, 0.8)"
+      );
     };
 
     const drawWerewolf = () => {
@@ -1342,7 +1663,9 @@ export default function DeadRailsLuluPage() {
       ctx.fill();
 
       const armWave =
-        l.hurtTimer > 0 ? Math.sin(g.time * 40) * 1.1 : Math.sin(g.time * 9) * 0.4;
+        l.hurtTimer > 0
+          ? Math.sin(g.time * 40) * 1.1
+          : Math.sin(g.time * 9) * 0.4;
       ctx.strokeStyle = "#1c162b";
       ctx.lineWidth = 8;
       ctx.beginPath();
@@ -1442,11 +1765,15 @@ export default function DeadRailsLuluPage() {
       const l = g.lulu;
 
       const isBlood = g.bloodMoon;
+      const isHyped = g.apex.hypeTimer > 0;
       const isMega = power >= 1.65;
       const isCounter = l.aiAction === "geass" && l.geassCharge > 0.15;
 
       const dmg = Math.round(
-        (12 + (power - 1) * 18) * (isBlood ? 1.7 : 1) * (isCounter ? 1.5 : 1)
+        (12 + (power - 1) * 18) *
+          (isBlood ? 1.7 : 1) *
+          (isHyped ? 1.35 : 1) *
+          (isCounter ? 1.5 : 1)
       );
 
       g.whoops += 1;
@@ -1606,7 +1933,8 @@ export default function DeadRailsLuluPage() {
 
       const moveLeft = keysRef.current["KeyA"] || keysRef.current["ArrowLeft"];
       const moveRight = keysRef.current["KeyD"] || keysRef.current["ArrowRight"];
-      const baseSpeed = g.bloodMoon ? 470 : 350;
+      const baseSpeed =
+        (g.bloodMoon ? 470 : 350) * (g.apex.hypeTimer > 0 ? 1.32 : 1);
       const speedMult =
         (w.state === "charging" ? 0.52 : 1) * (w.slowTimer > 0 ? 0.45 : 1);
       const speed = baseSpeed * speedMult;
@@ -1820,6 +2148,34 @@ export default function DeadRailsLuluPage() {
         }
       }
 
+      const a = g.apex;
+      if (a.cheerTimer > 0) a.cheerTimer = Math.max(0, a.cheerTimer - dt);
+      if (a.hypeTimer > 0) a.hypeTimer = Math.max(0, a.hypeTimer - dt);
+
+      const targetApexX = Math.max(
+        64,
+        Math.min(CANVAS_W - 64, w.x - w.facing * 125)
+      );
+      const apexDx = targetApexX - a.x;
+      if (Math.abs(apexDx) > 18) {
+        a.vx = Math.sign(apexDx) * Math.min(250, Math.abs(apexDx) * 2.8);
+        a.facing = apexDx >= 0 ? 1 : -1;
+        a.walkPhase += dt * 11;
+      } else {
+        a.vx *= Math.pow(0.01, dt);
+        a.facing = l.x >= a.x ? 1 : -1;
+      }
+      a.x += a.vx * dt;
+      if (!a.onGround) {
+        a.vy += 1450 * dt;
+        a.y += a.vy * dt;
+        if (a.y >= GROUND_Y) {
+          a.y = GROUND_Y;
+          a.vy = 0;
+          a.onGround = true;
+        }
+      }
+
       for (let i = g.particles.length - 1; i >= 0; i--) {
         const p = g.particles[i];
         p.life -= dt;
@@ -1896,6 +2252,7 @@ export default function DeadRailsLuluPage() {
         ctx.restore();
       }
 
+      drawApex();
       drawLulu();
       drawWerewolf();
 
@@ -1938,10 +2295,20 @@ export default function DeadRailsLuluPage() {
       }
 
       if (g.speech) {
-        const isWolf = g.speech.target === "wolf";
-        const bx = isWolf ? g.wolf.x : g.lulu.x;
-        const by = isWolf ? g.wolf.y - 270 : g.lulu.y - 220;
-        drawSpeechBubble(bx, by, g.speech.text, isWolf);
+        const speaker = g.speech.target;
+        const bx =
+          speaker === "wolf"
+            ? g.wolf.x
+            : speaker === "apex"
+              ? g.apex.x
+              : g.lulu.x;
+        const by =
+          speaker === "wolf"
+            ? g.wolf.y - 270
+            : speaker === "apex"
+              ? g.apex.y - 204
+              : g.lulu.y - 220;
+        drawSpeechBubble(bx, by, g.speech.text, speaker);
       }
 
       if (g.flashAlpha > 0) {
@@ -1999,6 +2366,8 @@ export default function DeadRailsLuluPage() {
           rage: Math.round(g.rage),
           bloodMoon: g.bloodMoon,
           bloodMoonTimer: Math.ceil(g.bloodMoonTimer),
+          hypeActive: g.apex.hypeTimer > 0,
+          hypeTimer: Math.ceil(g.apex.hypeTimer),
           chargePercent: Math.round(
             Math.min(100, (g.wolf.chargeTime / 1.0) * 100)
           ),
@@ -2027,8 +2396,13 @@ export default function DeadRailsLuluPage() {
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    pointerDownRef.current = true;
     const x = getCanvasX(e.clientX);
+    const a = gameRef.current.apex;
+    if (Math.abs(x - a.x) < 46) {
+      triggerApexHype();
+      return;
+    }
+    pointerDownRef.current = true;
     pointerXRef.current = x;
     const w = gameRef.current.wolf;
     w.facing = x >= w.x ? 1 : -1;
@@ -2114,6 +2488,8 @@ export default function DeadRailsLuluPage() {
             }}
           >
             <span style={{ color: "#ef4444" }}>lulu&apos;s papa</span>{" "}
+            <span style={{ color: "#9ca3af", fontSize: "16px" }}>&amp;</span>{" "}
+            <span style={{ color: "#34d399" }}>Apex</span>{" "}
             <span style={{ color: "#9ca3af", fontSize: "16px" }}>vs</span>{" "}
             <span style={{ color: "#c084fc" }}>Lulu</span>
           </h1>
@@ -2243,7 +2619,7 @@ export default function DeadRailsLuluPage() {
         >
           {stats.inRange
             ? "IN BELT RANGE! CLICK / SPACE TO WHOOP!"
-            : "CHASE LULU DOWN THE TRACKS"}
+            : "CHASE LULU • PRESS H OR CLICK APEX FOR HYPE BOOST!"}
         </div>
       </div>
 
@@ -2311,6 +2687,18 @@ export default function DeadRailsLuluPage() {
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           <button
             type="button"
+            onClick={triggerApexHype}
+            style={{
+              ...btnStyle(stats.hypeActive ? "#059669" : "#065f46", "#ecfdf5"),
+              border: "1.5px solid #34d399",
+            }}
+          >
+            {stats.hypeActive
+              ? `Apex Hype Boost (${stats.hypeTimer}s)`
+              : "Apex Cheer! (H)"}
+          </button>
+          <button
+            type="button"
             onClick={triggerBloodMoon}
             style={btnStyle(
               stats.bloodMoon ? "#be123c" : "#4c0519",
@@ -2370,7 +2758,8 @@ export default function DeadRailsLuluPage() {
         Controls: <strong>A / D</strong> or <strong>Arrow Keys</strong> to chase Lulu •{" "}
         <strong>Click / Tap / Space</strong> to snap the belt •{" "}
         <strong>Hold Click or Space</strong> to charge a <strong>MEGA BELT WHOOP</strong> •{" "}
-        <strong>V</strong> to trigger voicelines • <strong>R</strong> for Dead Rails Blood Moon!
+        <strong>H</strong> or click <strong>Apex</strong> for Hype Boost •{" "}
+        <strong>V</strong> for voicelines • <strong>R</strong> for Blood Moon!
       </footer>
     </main>
   );
