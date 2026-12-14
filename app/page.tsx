@@ -48,6 +48,16 @@ interface BeltTrail {
   mega: boolean;
 }
 
+interface Bullet {
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  life: number;
+}
+
 interface Star {
   x: number;
   y: number;
@@ -112,9 +122,8 @@ const LULU_TAUNT_LINES = [
 ];
 
 const APEX_LINES = [
-  "AFGHANISTAN ZINDABAD!",
-  "ALL HAIL GT SCANS!",
   "COME TO PAPA APEX!",
+  "ALL HAIL GT SCANS!",
 ];
 
 const HIT_WORDS = [
@@ -172,6 +181,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
   const pointerDownRef = useRef(false);
   const pointerXRef = useRef<number | null>(null);
 
+  // Mutable simulation state stored in ref for smooth 60fps Canvas loop
   const gameRef = useRef({
     time: 0,
     hitStop: 0,
@@ -183,6 +193,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     roundBannerTimer: 0,
     roundBannerText: "",
 
+    // Train background animation
     trainX: -260,
     smokePuffs: [] as SmokePuff[],
     stars: Array.from({ length: 58 }, () => ({
@@ -192,6 +203,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       phase: Math.random() * Math.PI * 2,
     })) as Star[],
 
+    // Werewolf ("lulu's papa") state
     wolf: {
       x: 280,
       y: GROUND_Y,
@@ -202,6 +214,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       onGround: true,
       slowTimer: 0,
 
+      // Belt attack state
       state: "idle" as "idle" | "charging" | "swinging" | "recover",
       chargeTime: 0,
       swingProgress: 0,
@@ -212,6 +225,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       beltWhipAngle: 0,
     },
 
+    // Lulu (Lelouch) state
     lulu: {
       x: 780,
       y: GROUND_Y,
@@ -234,6 +248,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       groundedCount: 0,
     },
 
+    // Score & Blood Moon state
     whoops: 0,
     combo: 0,
     bestCombo: 0,
@@ -242,6 +257,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     bloodMoon: false,
     bloodMoonTimer: 0,
 
+    // Dead Rails Frontier Shooter Sidekick Apex state
     apex: {
       x: 135,
       y: GROUND_Y,
@@ -252,9 +268,14 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       onGround: true,
       cheerTimer: 0,
       hypeTimer: 0,
+      muzzleFlashTimer: 0,
+      recoilTimer: 0,
+      shootCooldown: 0,
       lineIndex: 0,
     },
 
+    // Visual effects & bullets
+    bullets: [] as Bullet[],
     particles: [] as Particle[],
     floatingTexts: [] as FloatingText[],
     beltTrails: [] as BeltTrail[],
@@ -267,11 +288,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
 
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
-    if (
-      !voiceEnabled &&
-      typeof window !== "undefined" &&
-      "speechSynthesis" in window
-    ) {
+    if (!voiceEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
   }, [voiceEnabled]);
@@ -302,6 +319,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     autoChaseRef.current = autoChase;
   }, [autoChase]);
 
+  // Preload uploaded Lelouch image from embedded data URL
   useEffect(() => {
     const img = new Image();
     img.src = LULU_IMAGE_DATA_URL;
@@ -310,6 +328,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     };
   }, []);
 
+  // Synthesized retro arcade Web Audio effects (zero external assets required)
   const playSound = useCallback(
     (
       type:
@@ -320,6 +339,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         | "bloodmoon"
         | "geass"
         | "hype"
+        | "shoot"
     ) => {
       if (!soundEnabledRef.current || typeof window === "undefined") return;
       try {
@@ -344,10 +364,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
           const data = buffer.getChannelData(0);
           for (let i = 0; i < bufferSize; i++) {
-            const env = Math.pow(
-              1 - i / bufferSize,
-              type === "mega" ? 1.5 : 2.3
-            );
+            const env = Math.pow(1 - i / bufferSize, type === "mega" ? 1.5 : 2.3);
             data[i] = (Math.random() * 2 - 1) * env;
           }
           const noise = ctx.createBufferSource();
@@ -453,6 +470,39 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
             osc.start(now + idx * 0.06);
             osc.stop(now + idx * 0.06 + 0.26);
           });
+        } else if (type === "shoot") {
+          const dur = 0.14;
+          const bufferSize = Math.floor(ctx.sampleRate * dur);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2.2);
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = "bandpass";
+          filter.frequency.setValueAtTime(1900, now);
+          filter.frequency.exponentialRampToValueAtTime(380, now + dur);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.38, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + dur);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+
+          const osc = ctx.createOscillator();
+          const g2 = ctx.createGain();
+          osc.type = "square";
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(55, now + 0.09);
+          g2.gain.setValueAtTime(0.22, now);
+          g2.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          osc.connect(g2);
+          g2.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.11);
         }
       } catch {
         // Ignore audio errors on restricted devices
@@ -541,7 +591,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       const colors = ["#10b981", "#f59e0b", "#ef4444", "#ffffff"];
       g.particles.push({
         x: a.x,
-        y: a.y - 140,
+        y: a.y - 110,
         vx: Math.cos(ang) * mag,
         vy: Math.sin(ang) * mag - 110,
         size: 6 + Math.random() * 5,
@@ -556,6 +606,67 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     }
     playSound("hype");
     speakVoiceline(line, "apex", true);
+  }, [playSound, speakVoiceline]);
+
+  const triggerApexShoot = useCallback(() => {
+    const g = gameRef.current;
+    const a = g.apex;
+    const l = g.lulu;
+    if (a.shootCooldown > 0) return;
+
+    a.facing = l.x >= a.x ? 1 : -1;
+    a.shootCooldown = 0.22;
+    a.muzzleFlashTimer = 0.09;
+    a.recoilTimer = 0.14;
+
+    const muzzleX = a.x + a.facing * 72;
+    const muzzleY = a.y - 137;
+    const dx = l.x - muzzleX;
+    const dy = l.y - 88 - muzzleY;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const speed = 1120;
+
+    g.bullets.push({
+      x: muzzleX,
+      y: muzzleY,
+      prevX: muzzleX,
+      prevY: muzzleY,
+      vx: (dx / dist) * speed,
+      vy: (dy / dist) * speed,
+      life: 1.4,
+    });
+
+    for (let i = 0; i < 8; i++) {
+      g.particles.push({
+        x: muzzleX,
+        y: muzzleY,
+        vx: a.facing * (120 + Math.random() * 200),
+        vy: (Math.random() - 0.5) * 180,
+        size: 3 + Math.random() * 3,
+        color: i % 2 === 0 ? "#fde047" : "#fb923c",
+        alpha: 1,
+        life: 0.22,
+        maxLife: 0.22,
+        shape: "spark",
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+
+    g.shakeTime = Math.max(g.shakeTime, 0.07);
+    g.shakeIntensity = Math.max(g.shakeIntensity, 4);
+    playSound("shoot");
+
+    if (Math.random() < 0.45) {
+      const line = APEX_LINES[a.lineIndex % APEX_LINES.length];
+      a.lineIndex += 1;
+      g.speech = {
+        target: "apex",
+        text: line,
+        timer: 1.8,
+      };
+      speakVoiceline(line, "apex");
+    }
   }, [playSound, speakVoiceline]);
 
   const triggerBloodMoon = useCallback(() => {
@@ -620,6 +731,10 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     g.apex.onGround = true;
     g.apex.cheerTimer = 0;
     g.apex.hypeTimer = 0;
+    g.apex.muzzleFlashTimer = 0;
+    g.apex.recoilTimer = 0;
+    g.apex.shootCooldown = 0;
+    g.bullets = [];
     g.particles = [];
     g.floatingTexts = [];
     g.beltTrails = [];
@@ -659,6 +774,9 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       if (e.code === "KeyH" && !e.repeat) {
         triggerApexHype();
       }
+      if (e.code === "KeyF") {
+        triggerApexShoot();
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -678,6 +796,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     releaseSwing,
     startCharge,
     triggerApexHype,
+    triggerApexShoot,
     triggerBloodMoon,
     triggerTauntVoiceline,
     triggerWolfJump,
@@ -1078,8 +1197,12 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       const cheerBob = isCheering
         ? Math.sin(g.time * 14) * 5
         : Math.sin(g.time * 4) * 2;
+      const recoilKick =
+        a.recoilTimer > 0
+          ? -Math.sin((a.recoilTimer / 0.14) * Math.PI) * 8
+          : 0;
 
-      ctx.strokeStyle = "#e7dfd1";
+      ctx.strokeStyle = "#26212e";
       ctx.lineWidth = 16;
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -1089,95 +1212,103 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.lineTo(16 + walkSwing, -7);
       ctx.stroke();
 
-      ctx.fillStyle = "#5c341d";
+      ctx.fillStyle = "#4a2715";
       ctx.beginPath();
-      ctx.ellipse(-16 - walkSwing, -2, 15, 7, 0, 0, Math.PI * 2);
-      ctx.ellipse(16 + walkSwing, -2, 15, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(-16 - walkSwing, -2, 16, 7.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(16 + walkSwing, -2, 16, 7.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
       ctx.translate(0, cheerBob);
 
-      ctx.fillStyle = "#f4ede0";
+      ctx.fillStyle = "#2e2421";
       drawRoundedRect(-31, -164, 62, 102, 11);
       ctx.fill();
-      ctx.strokeStyle = "#c9bba3";
+      ctx.strokeStyle = "#161110";
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.fillStyle = "#1d2a3a";
+      ctx.fillStyle = "#1b262c";
       drawRoundedRect(-33, -164, 66, 74, 10);
       ctx.fill();
       ctx.strokeStyle = "#eab308";
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
 
-      ctx.fillStyle = "#10b981";
-      ctx.fillRect(-20, -160, 6, 65);
-      ctx.fillRect(14, -160, 6, 65);
-      ctx.fillStyle = "#ef4444";
-      ctx.fillRect(-3, -156, 6, 54);
-
-      const leftArmAng = isCheering
-        ? -2.25 + Math.sin(g.time * 18) * 0.3
-        : -0.32;
-      ctx.save();
-      ctx.translate(-30, -148);
-      ctx.rotate(leftArmAng);
-      ctx.strokeStyle = "#f4ede0";
-      ctx.lineWidth = 14;
+      ctx.strokeStyle = "#6b381b";
+      ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-6, 52);
-      ctx.stroke();
-      ctx.fillStyle = "#d9a074";
-      ctx.beginPath();
-      ctx.arc(-6, 56, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      const bannerWave = isCheering
-        ? Math.sin(g.time * 16) * 0.25
-        : Math.sin(g.time * 4) * 0.08;
-      ctx.save();
-      ctx.translate(30, -148);
-      ctx.rotate(-0.85 + bannerWave);
-      ctx.strokeStyle = "#f4ede0";
-      ctx.lineWidth = 14;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(22, 38);
-      ctx.stroke();
-      ctx.fillStyle = "#d9a074";
-      ctx.beginPath();
-      ctx.arc(24, 41, 10, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.translate(24, 41);
-      ctx.rotate(0.7);
-      ctx.strokeStyle = "#a16207";
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(0, 22);
-      ctx.lineTo(0, -112);
+      ctx.moveTo(-26, -162);
+      ctx.lineTo(26, -98);
       ctx.stroke();
 
-      ctx.fillStyle = "#facc15";
-      ctx.beginPath();
-      ctx.arc(0, -115, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      const flutter = Math.sin(g.time * 11) * 8;
-      ctx.fillStyle = "#18181b";
-      ctx.fillRect(3, -110, 22, 42);
-      ctx.fillStyle = "#dc2626";
-      ctx.fillRect(25, -110 + flutter * 0.25, 22, 42);
-      ctx.fillStyle = "#15803d";
-      ctx.fillRect(47, -110 + flutter * 0.55, 22, 42);
       ctx.fillStyle = "#fde047";
       ctx.beginPath();
-      ctx.arc(36, -89 + flutter * 0.25, 6, 0, Math.PI * 2);
+      ctx.arc(-14, -142, 6, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.strokeStyle = "#3f2e24";
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.moveTo(-26, -146);
+      ctx.lineTo(4 + recoilKick, -130);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(6 + recoilKick, -134);
+      ctx.fillStyle = "#6b381b";
+      ctx.beginPath();
+      ctx.moveTo(-22, -4);
+      ctx.lineTo(28, -5);
+      ctx.lineTo(28, 5);
+      ctx.lineTo(-24, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#2b160c";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = "#475569";
+      drawRoundedRect(6, -8, 22, 11, 2);
+      ctx.fill();
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(28, -6, 36, 5);
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(28, 0, 30, 3.5);
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(10, 6, 4.5, 0, Math.PI);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#4f3a2e";
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.moveTo(18, -12);
+      ctx.lineTo(30, 3);
+      ctx.stroke();
+      ctx.fillStyle = "#d9a074";
+      ctx.beginPath();
+      ctx.arc(31, 3, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (a.muzzleFlashTimer > 0) {
+        ctx.save();
+        ctx.translate(66, -3);
+        ctx.fillStyle = "#fde047";
+        ctx.shadowColor = "#fb923c";
+        ctx.shadowBlur = 20;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(24, -14);
+        ctx.lineTo(15, -3);
+        ctx.lineTo(32, 0);
+        ctx.lineTo(15, 4);
+        ctx.lineTo(24, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.restore();
 
       ctx.fillStyle = "#c98f63";
@@ -1224,8 +1355,8 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(-14, -203);
-      ctx.lineTo(-4, -201);
-      ctx.moveTo(4, -201);
+      ctx.lineTo(-4, -200);
+      ctx.moveTo(4, -200);
       ctx.lineTo(14, -203);
       ctx.stroke();
 
@@ -1236,28 +1367,35 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.fill();
 
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(1, -181, 8.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.arc(1, -181, 8, 0.15 * Math.PI, 0.85 * Math.PI);
       ctx.stroke();
 
-      ctx.fillStyle = "#9a6f47";
+      ctx.fillStyle = "#3b2316";
       ctx.beginPath();
-      ctx.ellipse(0, -217, 31, 13, -0.05, 0, Math.PI * 2);
+      ctx.ellipse(0, -214, 42, 9, -0.04, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#7c5534";
-      drawRoundedRect(-31, -221, 62, 14, 6);
-      ctx.fill();
-      ctx.strokeStyle = "#593b22";
+      ctx.strokeStyle = "#1f110a";
       ctx.lineWidth = 2;
       ctx.stroke();
+
+      ctx.fillStyle = "#4d2e1d";
+      drawRoundedRect(-22, -237, 44, 24, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(-22, -221, 44, 6);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(-5, -222, 10, 8);
 
       ctx.restore();
       ctx.restore();
 
       drawNameplate(
         a.x,
-        a.y - 246 + Math.sin(g.time * 4 + 2) * 3,
+        a.y - 252 + Math.sin(g.time * 4 + 2) * 3,
         "Apex",
         a.hypeTimer > 0 ? "#34d399" : "#10b981",
         a.hypeTimer > 0 ? "#10b981" : "rgba(16, 185, 129, 0.8)"
@@ -1806,6 +1944,84 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       );
     };
 
+    const applyLuluDignityDamage = (dmg: number) => {
+      const g = gameRef.current;
+      const l = g.lulu;
+      l.dignity = Math.max(0, l.dignity - dmg);
+      if (l.dignity <= 0) {
+        l.groundedCount += 1;
+        l.maxDignity = 100 + l.groundedCount * 25;
+        l.dignity = l.maxDignity;
+        g.roundBannerTimer = 2.4;
+        g.roundBannerText = `LULU GROUNDED! (x${l.groundedCount})`;
+        g.speech = {
+          target: "lulu",
+          text: "SORRY PAPA!! *SOB* DONT BEAT MY GAND!!",
+          timer: 2.3,
+        };
+        speakVoiceline("SORRY PAPA! SOB! DONT BEAT MY GAND!", "lulu", true);
+        spawnParticles(
+          l.x,
+          l.y - 100,
+          42,
+          ["#fde047", "#ff2442", "#a855f7", "#38bdf8", "#ffffff"],
+          "star",
+          480
+        );
+        playSound("bloodmoon");
+      }
+    };
+
+    const applyBulletHit = (b: Bullet) => {
+      const g = gameRef.current;
+      const l = g.lulu;
+      const dmg = Math.round(
+        9 * (g.bloodMoon ? 1.5 : 1) * (g.apex.hypeTimer > 0 ? 1.3 : 1)
+      );
+      g.whoops += 1;
+      g.combo += 1;
+      g.comboTimer = 2.6;
+      if (g.combo > g.bestCombo) g.bestCombo = g.combo;
+      if (!g.bloodMoon) {
+        g.rage = Math.min(100, g.rage + 7);
+      }
+
+      const dir = b.vx >= 0 ? 1 : -1;
+      l.vx = dir * 270;
+      l.vy = -170;
+      l.onGround = false;
+      l.vRot = dir * 6;
+      l.hurtTimer = 0.28;
+      l.stunTimer = Math.max(l.stunTimer, 0.25);
+      l.squashX = 1.24;
+      l.squashY = 0.78;
+      l.aiAction = "flee";
+      l.geassCharge = 0;
+
+      g.shakeTime = Math.max(g.shakeTime, 0.1);
+      g.shakeIntensity = Math.max(g.shakeIntensity, 5.5);
+      playSound("slap");
+
+      spawnParticles(
+        b.x,
+        b.y,
+        12,
+        ["#34d399", "#fde047", "#ffffff"],
+        "star",
+        240
+      );
+      addFloatingText(l.x, l.y - 165, `BANG! -${dmg}`, "#34d399", 1.0);
+
+      if (Math.random() < 0.55) {
+        const text =
+          LULU_HIT_LINES[Math.floor(Math.random() * LULU_HIT_LINES.length)];
+        g.speech = { target: "lulu", text, timer: 1.65 };
+        speakVoiceline(text, "lulu");
+      }
+
+      applyLuluDignityDamage(dmg);
+    };
+
     const applyBeltHit = (power: number) => {
       const g = gameRef.current;
       const w = g.wolf;
@@ -1902,29 +2118,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         }
       }
 
-      l.dignity = Math.max(0, l.dignity - dmg);
-      if (l.dignity <= 0) {
-        l.groundedCount += 1;
-        l.maxDignity = 100 + l.groundedCount * 25;
-        l.dignity = l.maxDignity;
-        g.roundBannerTimer = 2.4;
-        g.roundBannerText = `LULU GROUNDED! (x${l.groundedCount})`;
-        g.speech = {
-          target: "lulu",
-          text: "SORRY PAPA!! *SOB* DONT BEAT MY GAND!!",
-          timer: 2.3,
-        };
-        speakVoiceline("SORRY PAPA! SOB! DONT BEAT MY GAND!", "lulu", true);
-        spawnParticles(
-          l.x,
-          l.y - 100,
-          42,
-          ["#fde047", "#ff2442", "#a855f7", "#38bdf8", "#ffffff"],
-          "star",
-          480
-        );
-        playSound("bloodmoon");
-      }
+      applyLuluDignityDamage(dmg);
     };
 
     const update = (dt: number) => {
@@ -2198,6 +2392,37 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       const a = g.apex;
       if (a.cheerTimer > 0) a.cheerTimer = Math.max(0, a.cheerTimer - dt);
       if (a.hypeTimer > 0) a.hypeTimer = Math.max(0, a.hypeTimer - dt);
+      if (a.muzzleFlashTimer > 0)
+        a.muzzleFlashTimer = Math.max(0, a.muzzleFlashTimer - dt);
+      if (a.recoilTimer > 0) a.recoilTimer = Math.max(0, a.recoilTimer - dt);
+      if (a.shootCooldown > 0)
+        a.shootCooldown = Math.max(0, a.shootCooldown - dt);
+
+      for (let i = g.bullets.length - 1; i >= 0; i--) {
+        const b = g.bullets[i];
+        b.prevX = b.x;
+        b.prevY = b.y;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+
+        const hitX = Math.abs(b.x - l.x) < 42;
+        const hitY = b.y >= l.y - 170 && b.y <= l.y;
+        if (hitX && hitY) {
+          applyBulletHit(b);
+          g.bullets.splice(i, 1);
+          continue;
+        }
+        if (
+          b.life <= 0 ||
+          b.x < -30 ||
+          b.x > CANVAS_W + 30 ||
+          b.y < -30 ||
+          b.y > CANVAS_H + 30
+        ) {
+          g.bullets.splice(i, 1);
+        }
+      }
 
       const targetApexX = Math.max(
         68,
@@ -2302,6 +2527,25 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       drawApex();
       drawLulu();
       drawWerewolf();
+
+      for (const b of g.bullets) {
+        ctx.save();
+        ctx.strokeStyle = "#fde047";
+        ctx.shadowColor = "#10b981";
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(b.prevX - b.vx * 0.018, b.prevY - b.vy * 0.018);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       for (const p of g.particles) {
         ctx.save();
@@ -2446,7 +2690,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     const x = getCanvasX(e.clientX);
     const a = gameRef.current.apex;
     if (Math.abs(x - a.x) < 55) {
-      triggerApexHype();
+      triggerApexShoot();
       return;
     }
     pointerDownRef.current = true;
@@ -2666,7 +2910,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         >
           {stats.inRange
             ? "IN BELT RANGE! CLICK / SPACE TO WHOOP!"
-            : "CHASE LULU • PRESS H OR CLICK APEX FOR HYPE BOOST!"}
+            : "CHASE LULU • F = APEX SHOOT • H = HYPE BOOST"}
         </div>
       </div>
 
@@ -2734,18 +2978,6 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           <button
             type="button"
-            onClick={triggerApexHype}
-            style={{
-              ...btnStyle(stats.hypeActive ? "#059669" : "#065f46", "#ecfdf5"),
-              border: "1.5px solid #34d399",
-            }}
-          >
-            {stats.hypeActive
-              ? `Apex Hype Boost (${stats.hypeTimer}s)`
-              : "Apex Cheer! (H)"}
-          </button>
-          <button
-            type="button"
             onClick={triggerBloodMoon}
             style={btnStyle(
               stats.bloodMoon ? "#be123c" : "#4c0519",
@@ -2762,6 +2994,29 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
             style={btnStyle(autoChase ? "#7c3aed" : "#272136", "#f5f3ff")}
           >
             Auto-Chase: {autoChase ? "ON" : "OFF"}
+          </button>
+          <button
+            type="button"
+            onClick={triggerApexShoot}
+            style={{
+              ...btnStyle("#047857", "#ecfdf5"),
+              border: "1.5px solid #fde047",
+              boxShadow: "0 0 14px rgba(16, 185, 129, 0.38)",
+            }}
+          >
+            Apex Shoot! (F)
+          </button>
+          <button
+            type="button"
+            onClick={triggerApexHype}
+            style={{
+              ...btnStyle(stats.hypeActive ? "#059669" : "#065f46", "#ecfdf5"),
+              border: "1.5px solid #34d399",
+            }}
+          >
+            {stats.hypeActive
+              ? `Apex Hype Boost (${stats.hypeTimer}s)`
+              : "Apex Cheer! (H)"}
           </button>
           <button
             type="button"
@@ -2812,8 +3067,9 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         Controls: <strong>A / D</strong> or <strong>Arrow Keys</strong> to chase Lulu •{" "}
         <strong>Click / Tap / Space</strong> to snap the belt •{" "}
         <strong>Hold Click or Space</strong> to charge a <strong>MEGA BELT WHOOP</strong> •{" "}
-        <strong>H</strong> or click <strong>Apex</strong> for Hype Boost •{" "}
-        <strong>V</strong> for voicelines • <strong>R</strong> for Blood Moon!
+        <strong>F</strong> or click <strong>Apex</strong> to shoot Lulu •{" "}
+        <strong>H</strong> for Hype Boost • <strong>V</strong> for voicelines •{" "}
+        <strong>R</strong> for Blood Moon!
       </footer>
     </main>
   );
