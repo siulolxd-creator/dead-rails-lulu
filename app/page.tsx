@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LULU_IMAGE_DATA_URL } from "./luluImage";
+import IntroCutscene3D from "./IntroCutscene3D";
 
 interface Particle {
   x: number;
@@ -127,6 +128,16 @@ const HIT_WORDS = [
 ];
 
 export default function DeadRailsLuluPage() {
+  const [showIntro, setShowIntro] = useState(true);
+
+  if (showIntro) {
+    return <IntroCutscene3D onComplete={() => setShowIntro(false)} />;
+  }
+
+  return <DeadRails2DGame onReplayIntro={() => setShowIntro(true)} />;
+}
+
+function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const luluImgRef = useRef<HTMLImageElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -2772,6 +2783,13 @@ export default function DeadRailsLuluPage() {
             style={btnStyle("#272136", "#e2e8f0")}
           >
             SFX: {soundEnabled ? "ON" : "OFF"}
+          </button>
+          <button
+            type="button"
+            onClick={onReplayIntro}
+            style={btnStyle("#312e81", "#e0e7ff")}
+          >
+            3D Intro
           </button>
           <button
             type="button"
