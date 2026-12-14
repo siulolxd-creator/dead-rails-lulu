@@ -82,23 +82,23 @@ const CANVAS_H = 600;
 const GROUND_Y = 492;
 
 const WOLF_LINES = [
+  "HAP BHOSDIKE",
+  "HAP BC",
   "GET OVER HERE LULU!",
   "TIME FOR THE BELT!",
   "COME TO PAPA!",
-  "DEAD RAILS DISCIPLINE!",
-  "NO GEASS AT THE TABLE!",
-  "FULL MOON WHOOPING!",
-  "YOU THOUGHT YOU COULD RUN?!",
+  "HAP BHOSDIKE!!",
+  "HAP BC!!",
 ];
 
 const LULU_HIT_LINES = [
-  "OW!! NOT THE BELT!!",
-  "PAPA CHILL!!",
-  "I, LELOUCH COMMAND YOU— AHH!",
-  "MY CAPE!!",
-  "THIS WASN'T IN MY PLAN!!",
-  "OK OK IM SORRY PAPA!!",
-  "BRO STOP SMACKING ME!!",
+  "SORRY PAPA",
+  "*SOB* *SOB*",
+  "DONT BEAT MY GAND",
+  "IM KENYATI",
+  "SORRY PAPA!!",
+  "DONT BEAT MY GAND!!",
+  "IM KENYATI!! *SOB*",
 ];
 
 const LULU_TAUNT_LINES = [
@@ -126,6 +126,10 @@ export default function DeadRailsLuluPage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
 
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const voiceEnabledRef = useRef(true);
+  const lastVoiceTimeRef = useRef(0);
+
   const [autoChase, setAutoChase] = useState(false);
   const autoChaseRef = useRef(false);
 
@@ -147,7 +151,6 @@ export default function DeadRailsLuluPage() {
   const pointerDownRef = useRef(false);
   const pointerXRef = useRef<number | null>(null);
 
-  // Mutable simulation state stored in ref for smooth 60fps Canvas loop
   const gameRef = useRef({
     time: 0,
     hitStop: 0,
@@ -159,7 +162,6 @@ export default function DeadRailsLuluPage() {
     roundBannerTimer: 0,
     roundBannerText: "",
 
-    // Train background animation
     trainX: -260,
     smokePuffs: [] as SmokePuff[],
     stars: Array.from({ length: 58 }, () => ({
@@ -169,7 +171,6 @@ export default function DeadRailsLuluPage() {
       phase: Math.random() * Math.PI * 2,
     })) as Star[],
 
-    // Werewolf ("lulu's papa") state
     wolf: {
       x: 280,
       y: GROUND_Y,
@@ -180,7 +181,6 @@ export default function DeadRailsLuluPage() {
       onGround: true,
       slowTimer: 0,
 
-      // Belt attack state
       state: "idle" as "idle" | "charging" | "swinging" | "recover",
       chargeTime: 0,
       swingProgress: 0,
@@ -191,7 +191,6 @@ export default function DeadRailsLuluPage() {
       beltWhipAngle: 0,
     },
 
-    // Lulu (Lelouch) state
     lulu: {
       x: 780,
       y: GROUND_Y,
@@ -214,7 +213,6 @@ export default function DeadRailsLuluPage() {
       groundedCount: 0,
     },
 
-    // Score & Blood Moon state
     whoops: 0,
     combo: 0,
     bestCombo: 0,
@@ -223,7 +221,6 @@ export default function DeadRailsLuluPage() {
     bloodMoon: false,
     bloodMoonTimer: 0,
 
-    // Visual effects
     particles: [] as Particle[],
     floatingTexts: [] as FloatingText[],
     beltTrails: [] as BeltTrail[],
@@ -235,10 +232,42 @@ export default function DeadRailsLuluPage() {
   }, [soundEnabled]);
 
   useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled;
+    if (
+      !voiceEnabled &&
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window
+    ) {
+      window.speechSynthesis.cancel();
+    }
+  }, [voiceEnabled]);
+
+  const speakVoiceline = useCallback(
+    (text: string, who: "wolf" | "lulu", force = false) => {
+      if (!voiceEnabledRef.current || typeof window === "undefined") return;
+      if (!("speechSynthesis" in window)) return;
+      const now = performance.now();
+      if (!force && now - lastVoiceTimeRef.current < 850) return;
+      lastVoiceTimeRef.current = now;
+      try {
+        window.speechSynthesis.cancel();
+        const spoken = text.replace(/\*/g, "").trim();
+        const utter = new SpeechSynthesisUtterance(spoken);
+        utter.rate = who === "wolf" ? 1.05 : 1.2;
+        utter.pitch = who === "wolf" ? 0.52 : 1.38;
+        utter.volume = 0.95;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore speech synthesis errors on unsupported browsers
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
     autoChaseRef.current = autoChase;
   }, [autoChase]);
 
-  // Preload uploaded Lelouch image from embedded data URL
   useEffect(() => {
     const img = new Image();
     img.src = LULU_IMAGE_DATA_URL;
@@ -247,7 +276,6 @@ export default function DeadRailsLuluPage() {
     };
   }, []);
 
-  // Synthesized retro arcade Web Audio effects (zero external assets required)
   const playSound = useCallback(
     (type: "whip" | "slap" | "mega" | "boing" | "bloodmoon" | "geass") => {
       if (!soundEnabledRef.current || typeof window === "undefined") return;
@@ -273,7 +301,10 @@ export default function DeadRailsLuluPage() {
           const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
           const data = buffer.getChannelData(0);
           for (let i = 0; i < bufferSize; i++) {
-            const env = Math.pow(1 - i / bufferSize, type === "mega" ? 1.5 : 2.3);
+            const env = Math.pow(
+              1 - i / bufferSize,
+              type === "mega" ? 1.5 : 2.3
+            );
             data[i] = (Math.random() * 2 - 1) * env;
           }
           const noise = ctx.createBufferSource();
@@ -393,8 +424,26 @@ export default function DeadRailsLuluPage() {
       wolf.swingPower = power;
       wolf.chargeTime = 0;
       playSound(power >= 1.65 ? "mega" : "whip");
+      if (Math.random() < 0.45) {
+        const line = WOLF_LINES[Math.floor(Math.random() * WOLF_LINES.length)];
+        g.speech = { target: "wolf", text: line, timer: 1.5 };
+        speakVoiceline(line, "wolf");
+      }
     }
-  }, [playSound]);
+  }, [playSound, speakVoiceline]);
+
+  const triggerTauntVoiceline = useCallback(() => {
+    const g = gameRef.current;
+    const isWolf = Math.random() < 0.55;
+    const pool = isWolf ? WOLF_LINES : LULU_HIT_LINES;
+    const line = pool[Math.floor(Math.random() * pool.length)];
+    g.speech = {
+      target: isWolf ? "wolf" : "lulu",
+      text: line,
+      timer: 1.9,
+    };
+    speakVoiceline(line, isWolf ? "wolf" : "lulu", true);
+  }, [speakVoiceline]);
 
   const triggerBloodMoon = useCallback(() => {
     const g = gameRef.current;
@@ -484,6 +533,9 @@ export default function DeadRailsLuluPage() {
       if (e.code === "KeyC" && !e.repeat) {
         setAutoChase((prev) => !prev);
       }
+      if (e.code === "KeyV" && !e.repeat) {
+        triggerTauntVoiceline();
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -499,7 +551,13 @@ export default function DeadRailsLuluPage() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [releaseSwing, startCharge, triggerBloodMoon, triggerWolfJump]);
+  }, [
+    releaseSwing,
+    startCharge,
+    triggerBloodMoon,
+    triggerTauntVoiceline,
+    triggerWolfJump,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -619,7 +677,7 @@ export default function DeadRailsLuluPage() {
       ctx.save();
       ctx.font = "800 14px system-ui, sans-serif";
       const textW = ctx.measureText(text).width;
-      const w = Math.min(300, textW + 24);
+      const w = Math.min(320, textW + 24);
       const h = 34;
       const bx = Math.max(16, Math.min(CANVAS_W - w - 16, x - w / 2));
       const by = Math.max(18, y - h);
@@ -1447,21 +1505,26 @@ export default function DeadRailsLuluPage() {
         isMega || isCounter ? 1.35 : 1.05
       );
 
-      if (Math.random() < 0.58 || isMega || isCounter) {
-        if (Math.random() < 0.65) {
+      if (Math.random() < 0.85 || isMega || isCounter) {
+        if (Math.random() < 0.6) {
+          const text = isCounter
+            ? "SORRY PAPA!! MY GEASS!!"
+            : LULU_HIT_LINES[Math.floor(Math.random() * LULU_HIT_LINES.length)];
           g.speech = {
             target: "lulu",
-            text: isCounter
-              ? "HEY!! MY GEASS!!"
-              : LULU_HIT_LINES[Math.floor(Math.random() * LULU_HIT_LINES.length)],
-            timer: 1.75,
+            text,
+            timer: 1.85,
           };
+          speakVoiceline(text, "lulu");
         } else {
+          const text =
+            WOLF_LINES[Math.floor(Math.random() * WOLF_LINES.length)];
           g.speech = {
             target: "wolf",
-            text: WOLF_LINES[Math.floor(Math.random() * WOLF_LINES.length)],
-            timer: 1.75,
+            text,
+            timer: 1.85,
           };
+          speakVoiceline(text, "wolf");
         }
       }
 
@@ -1474,9 +1537,10 @@ export default function DeadRailsLuluPage() {
         g.roundBannerText = `LULU GROUNDED! (x${l.groundedCount})`;
         g.speech = {
           target: "lulu",
-          text: "OK OK IM SORRY PAPA!! PLEASE!!",
+          text: "SORRY PAPA!! *SOB* DONT BEAT MY GAND!!",
           timer: 2.3,
         };
+        speakVoiceline("SORRY PAPA! SOB! DONT BEAT MY GAND!", "lulu", true);
         spawnParticles(
           l.x,
           l.y - 100,
@@ -1952,7 +2016,7 @@ export default function DeadRailsLuluPage() {
 
     animId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(animId);
-  }, [playSound]);
+  }, [playSound, speakVoiceline]);
 
   const getCanvasX = (clientX: number) => {
     const canvas = canvasRef.current;
@@ -2266,6 +2330,20 @@ export default function DeadRailsLuluPage() {
           </button>
           <button
             type="button"
+            onClick={triggerTauntVoiceline}
+            style={btnStyle("#9333ea", "#faf5ff")}
+          >
+            Voiceline (V)
+          </button>
+          <button
+            type="button"
+            onClick={() => setVoiceEnabled((prev) => !prev)}
+            style={btnStyle(voiceEnabled ? "#0f766e" : "#272136", "#f0fdfa")}
+          >
+            Voice: {voiceEnabled ? "ON" : "OFF"}
+          </button>
+          <button
+            type="button"
             onClick={() => setSoundEnabled((prev) => !prev)}
             style={btnStyle("#272136", "#e2e8f0")}
           >
@@ -2292,8 +2370,7 @@ export default function DeadRailsLuluPage() {
         Controls: <strong>A / D</strong> or <strong>Arrow Keys</strong> to chase Lulu •{" "}
         <strong>Click / Tap / Space</strong> to snap the belt •{" "}
         <strong>Hold Click or Space</strong> to charge a <strong>MEGA BELT WHOOP</strong> •{" "}
-        <strong>R</strong> for Dead Rails Blood Moon • Whack Lulu while he charges Geass for a{" "}
-        <strong>GEASS DENIED</strong> counter!
+        <strong>V</strong> to trigger voicelines • <strong>R</strong> for Dead Rails Blood Moon!
       </footer>
     </main>
   );
