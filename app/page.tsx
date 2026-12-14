@@ -530,7 +530,7 @@ export default function DeadRailsLuluPage() {
       const colors = ["#10b981", "#f59e0b", "#ef4444", "#ffffff"];
       g.particles.push({
         x: a.x,
-        y: a.y - 110,
+        y: a.y - 140,
         vx: Math.cos(ang) * mag,
         vy: Math.sin(ang) * mag - 110,
         size: 6 + Math.random() * 5,
@@ -1038,13 +1038,13 @@ export default function DeadRailsLuluPage() {
       ctx.translate(a.x, a.y);
 
       const shadowScale = Math.max(0.45, 1 - (GROUND_Y - a.y) / 240);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+      ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
       ctx.beginPath();
       ctx.ellipse(
         0,
         GROUND_Y - a.y + 6,
-        32 * shadowScale,
-        9 * shadowScale,
+        48 * shadowScale,
+        12 * shadowScale,
         0,
         0,
         Math.PI * 2
@@ -1052,76 +1052,76 @@ export default function DeadRailsLuluPage() {
       ctx.fill();
 
       if (a.hypeTimer > 0) {
-        const auraR = 54 + Math.sin(g.time * 10) * 6;
-        const grad = ctx.createRadialGradient(0, -76, 10, 0, -76, auraR);
+        const auraR = 88 + Math.sin(g.time * 10) * 8;
+        const grad = ctx.createRadialGradient(0, -118, 16, 0, -118, auraR);
         grad.addColorStop(0, "rgba(16, 185, 129, 0.38)");
         grad.addColorStop(1, "rgba(16, 185, 129, 0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(0, -76, auraR, 0, Math.PI * 2);
+        ctx.arc(0, -118, auraR, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.scale(a.facing, 1);
-      const walkSwing = Math.abs(a.vx) > 15 ? Math.sin(a.walkPhase) * 14 : 0;
+      const walkSwing = Math.abs(a.vx) > 15 ? Math.sin(a.walkPhase) * 18 : 0;
       const cheerBob = isCheering
-        ? Math.sin(g.time * 14) * 4
-        : Math.sin(g.time * 4) * 1.5;
+        ? Math.sin(g.time * 14) * 5
+        : Math.sin(g.time * 4) * 2;
 
       ctx.strokeStyle = "#e7dfd1";
-      ctx.lineWidth = 10;
+      ctx.lineWidth = 16;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(-8, -36);
-      ctx.lineTo(-10 - walkSwing, -5);
-      ctx.moveTo(8, -36);
-      ctx.lineTo(10 + walkSwing, -5);
+      ctx.moveTo(-14, -76);
+      ctx.lineTo(-16 - walkSwing, -7);
+      ctx.moveTo(14, -76);
+      ctx.lineTo(16 + walkSwing, -7);
       ctx.stroke();
 
       ctx.fillStyle = "#5c341d";
       ctx.beginPath();
-      ctx.ellipse(-10 - walkSwing, -2, 10, 5, 0, 0, Math.PI * 2);
-      ctx.ellipse(10 + walkSwing, -2, 10, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(-16 - walkSwing, -2, 15, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(16 + walkSwing, -2, 15, 7, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
       ctx.translate(0, cheerBob);
 
       ctx.fillStyle = "#f4ede0";
-      drawRoundedRect(-20, -98, 40, 68, 9);
+      drawRoundedRect(-31, -164, 62, 102, 11);
       ctx.fill();
       ctx.strokeStyle = "#c9bba3";
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.fillStyle = "#1d2a3a";
-      drawRoundedRect(-21, -98, 42, 48, 8);
+      drawRoundedRect(-33, -164, 66, 74, 10);
       ctx.fill();
       ctx.strokeStyle = "#eab308";
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       ctx.fillStyle = "#10b981";
-      ctx.fillRect(-13, -95, 4, 42);
-      ctx.fillRect(9, -95, 4, 42);
+      ctx.fillRect(-20, -160, 6, 65);
+      ctx.fillRect(14, -160, 6, 65);
       ctx.fillStyle = "#ef4444";
-      ctx.fillRect(-2, -92, 4, 34);
+      ctx.fillRect(-3, -156, 6, 54);
 
       const leftArmAng = isCheering
-        ? -2.2 + Math.sin(g.time * 18) * 0.3
-        : -0.35;
+        ? -2.25 + Math.sin(g.time * 18) * 0.3
+        : -0.32;
       ctx.save();
-      ctx.translate(-19, -86);
+      ctx.translate(-30, -148);
       ctx.rotate(leftArmAng);
       ctx.strokeStyle = "#f4ede0";
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(-4, 32);
+      ctx.lineTo(-6, 52);
       ctx.stroke();
       ctx.fillStyle = "#d9a074";
       ctx.beginPath();
-      ctx.arc(-4, 35, 6.5, 0, Math.PI * 2);
+      ctx.arc(-6, 56, 10, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -1129,80 +1129,116 @@ export default function DeadRailsLuluPage() {
         ? Math.sin(g.time * 16) * 0.25
         : Math.sin(g.time * 4) * 0.08;
       ctx.save();
-      ctx.translate(19, -86);
+      ctx.translate(30, -148);
       ctx.rotate(-0.85 + bannerWave);
       ctx.strokeStyle = "#f4ede0";
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(14, 24);
+      ctx.lineTo(22, 38);
       ctx.stroke();
       ctx.fillStyle = "#d9a074";
       ctx.beginPath();
-      ctx.arc(16, 26, 6.5, 0, Math.PI * 2);
+      ctx.arc(24, 41, 10, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.translate(16, 26);
+      ctx.translate(24, 41);
       ctx.rotate(0.7);
       ctx.strokeStyle = "#a16207";
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(0, 14);
-      ctx.lineTo(0, -82);
+      ctx.moveTo(0, 22);
+      ctx.lineTo(0, -112);
       ctx.stroke();
 
       ctx.fillStyle = "#facc15";
       ctx.beginPath();
-      ctx.arc(0, -84, 5, 0, Math.PI * 2);
+      ctx.arc(0, -115, 6.5, 0, Math.PI * 2);
       ctx.fill();
 
-      const flutter = Math.sin(g.time * 11) * 7;
+      const flutter = Math.sin(g.time * 11) * 8;
       ctx.fillStyle = "#18181b";
-      ctx.fillRect(2, -80, 18, 34);
+      ctx.fillRect(3, -110, 22, 42);
       ctx.fillStyle = "#dc2626";
-      ctx.fillRect(20, -80 + flutter * 0.25, 18, 34);
+      ctx.fillRect(25, -110 + flutter * 0.25, 22, 42);
       ctx.fillStyle = "#15803d";
-      ctx.fillRect(38, -80 + flutter * 0.55, 18, 34);
+      ctx.fillRect(47, -110 + flutter * 0.55, 22, 42);
       ctx.fillStyle = "#fde047";
       ctx.beginPath();
-      ctx.arc(29, -63 + flutter * 0.25, 5, 0, Math.PI * 2);
+      ctx.arc(36, -89 + flutter * 0.25, 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
+      ctx.fillStyle = "#c98f63";
+      ctx.fillRect(-10, -174, 20, 14);
+
       ctx.fillStyle = "#dfa578";
       ctx.beginPath();
-      ctx.arc(0, -118, 21, 0, Math.PI * 2);
+      ctx.arc(0, -192, 27, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = "#7c4a26";
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.fillStyle = "#1e1612";
+      ctx.fillStyle = "#1a1310";
       ctx.beginPath();
-      ctx.arc(0, -114, 19, 0.22 * Math.PI, 0.78 * Math.PI);
+      ctx.moveTo(-26, -193);
+      ctx.quadraticCurveTo(-28, -166, -16, -155);
+      ctx.quadraticCurveTo(0, -146, 16, -155);
+      ctx.quadraticCurveTo(28, -166, 26, -193);
+      ctx.lineTo(20, -187);
+      ctx.quadraticCurveTo(15, -176, 0, -175);
+      ctx.quadraticCurveTo(-15, -176, -20, -187);
+      ctx.closePath();
       ctx.fill();
+
+      ctx.strokeStyle = "#332620";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-11, -170);
+      ctx.lineTo(-10, -158);
+      ctx.moveTo(0, -169);
+      ctx.lineTo(0, -154);
+      ctx.moveTo(11, -170);
+      ctx.lineTo(10, -158);
+      ctx.stroke();
+
+      ctx.fillStyle = "#16100d";
+      ctx.beginPath();
+      ctx.ellipse(-6, -182, 9, 4, -0.18, 0, Math.PI * 2);
+      ctx.ellipse(6, -182, 9, 4, 0.18, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#1a1310";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-14, -203);
+      ctx.lineTo(-4, -201);
+      ctx.moveTo(4, -201);
+      ctx.lineTo(14, -203);
+      ctx.stroke();
 
       ctx.fillStyle = "#141013";
       ctx.beginPath();
-      ctx.arc(-6, -121, 2.7, 0, Math.PI * 2);
-      ctx.arc(7, -121, 2.7, 0, Math.PI * 2);
+      ctx.arc(-8, -196, 3.3, 0, Math.PI * 2);
+      ctx.arc(9, -196, 3.3, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(1, -113, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.arc(1, -181, 8.5, 0.15 * Math.PI, 0.85 * Math.PI);
       ctx.stroke();
 
       ctx.fillStyle = "#9a6f47";
       ctx.beginPath();
-      ctx.ellipse(0, -138, 24, 10, -0.06, 0, Math.PI * 2);
+      ctx.ellipse(0, -217, 31, 13, -0.05, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#7c5534";
-      drawRoundedRect(-24, -141, 48, 11, 5);
+      drawRoundedRect(-31, -221, 62, 14, 6);
       ctx.fill();
       ctx.strokeStyle = "#593b22";
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.restore();
@@ -1210,7 +1246,7 @@ export default function DeadRailsLuluPage() {
 
       drawNameplate(
         a.x,
-        a.y - 178 + Math.sin(g.time * 4 + 2) * 3,
+        a.y - 246 + Math.sin(g.time * 4 + 2) * 3,
         "Apex",
         a.hypeTimer > 0 ? "#34d399" : "#10b981",
         a.hypeTimer > 0 ? "#10b981" : "rgba(16, 185, 129, 0.8)"
@@ -2153,8 +2189,8 @@ export default function DeadRailsLuluPage() {
       if (a.hypeTimer > 0) a.hypeTimer = Math.max(0, a.hypeTimer - dt);
 
       const targetApexX = Math.max(
-        64,
-        Math.min(CANVAS_W - 64, w.x - w.facing * 125)
+        68,
+        Math.min(CANVAS_W - 68, w.x - w.facing * 145)
       );
       const apexDx = targetApexX - a.x;
       if (Math.abs(apexDx) > 18) {
@@ -2306,7 +2342,7 @@ export default function DeadRailsLuluPage() {
           speaker === "wolf"
             ? g.wolf.y - 270
             : speaker === "apex"
-              ? g.apex.y - 204
+              ? g.apex.y - 270
               : g.lulu.y - 220;
         drawSpeechBubble(bx, by, g.speech.text, speaker);
       }
@@ -2398,7 +2434,7 @@ export default function DeadRailsLuluPage() {
     e.currentTarget.setPointerCapture(e.pointerId);
     const x = getCanvasX(e.clientX);
     const a = gameRef.current.apex;
-    if (Math.abs(x - a.x) < 46) {
+    if (Math.abs(x - a.x) < 55) {
       triggerApexHype();
       return;
     }
