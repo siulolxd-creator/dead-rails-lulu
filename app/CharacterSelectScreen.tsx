@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { LULU_IMAGE_DATA_URL } from "./luluImage";
 
 export type HeroId = "wolf" | "apex" | "fraudlund";
-export type GameMode = "arena" | "dihadi";
+export type GameMode = "arena" | "dihadi" | "backstory";
 
 interface CharacterSelectScreenProps {
   initialHero: HeroId;
@@ -89,6 +89,7 @@ function CharacterPortraitCanvas({
       const h = 150;
       ctx.clearRect(0, 0, w, h);
 
+      // Subtle radial backdrop
       const grad = ctx.createRadialGradient(90, 75, 10, 90, 75, 85);
       if (character === "wolf") {
         grad.addColorStop(0, "rgba(239, 68, 68, 0.28)");
@@ -108,14 +109,17 @@ function CharacterPortraitCanvas({
       ctx.translate(90, 126 + bob);
 
       if (character === "wolf") {
+        // Mini Dead Rails Werewolf + Belt
         ctx.fillStyle = "#373242";
         ctx.beginPath();
         ctx.roundRect(-24, -78, 48, 46, 8);
         ctx.fill();
+        // Head
         ctx.fillStyle = "#3f394a";
         ctx.beginPath();
         ctx.roundRect(-20, -108, 40, 34, 8);
         ctx.fill();
+        // Ears
         ctx.beginPath();
         ctx.moveTo(-18, -104);
         ctx.lineTo(-24, -124);
@@ -124,12 +128,14 @@ function CharacterPortraitCanvas({
         ctx.lineTo(24, -124);
         ctx.lineTo(18, -104);
         ctx.fill();
+        // Glowing red eyes
         ctx.shadowColor = "#ff1e3c";
         ctx.shadowBlur = 12;
         ctx.fillStyle = "#ff2442";
         ctx.fillRect(-12, -96, 8, 5);
         ctx.fillRect(4, -96, 8, 5);
         ctx.shadowBlur = 0;
+        // Belt in hand
         ctx.strokeStyle = "#6b381b";
         ctx.lineWidth = 7;
         ctx.lineCap = "round";
@@ -140,6 +146,7 @@ function CharacterPortraitCanvas({
         ctx.fillStyle = "#facc15";
         ctx.fillRect(32, -10, 12, 12);
       } else if (character === "apex") {
+        // Mini Apex (Dead Rails Frontier Gunslinger + Beard + Hat + Rifle)
         ctx.fillStyle = "#1b262c";
         ctx.beginPath();
         ctx.roundRect(-22, -78, 44, 48, 8);
@@ -147,19 +154,23 @@ function CharacterPortraitCanvas({
         ctx.strokeStyle = "#eab308";
         ctx.lineWidth = 2;
         ctx.stroke();
+        // Head
         ctx.fillStyle = "#dfa578";
         ctx.beginPath();
         ctx.arc(0, -92, 18, 0, Math.PI * 2);
         ctx.fill();
+        // Full Beard
         ctx.fillStyle = "#1a1310";
         ctx.beginPath();
         ctx.arc(0, -88, 17, 0.1 * Math.PI, 0.9 * Math.PI);
         ctx.fill();
+        // Eyes
         ctx.fillStyle = "#141013";
         ctx.beginPath();
         ctx.arc(-5, -95, 2.2, 0, Math.PI * 2);
         ctx.arc(5, -95, 2.2, 0, Math.PI * 2);
         ctx.fill();
+        // Cowboy hat
         ctx.fillStyle = "#3b2316";
         ctx.beginPath();
         ctx.ellipse(0, -107, 28, 6, 0, 0, Math.PI * 2);
@@ -168,11 +179,14 @@ function CharacterPortraitCanvas({
         ctx.fillRect(-15, -122, 30, 16);
         ctx.fillStyle = "#10b981";
         ctx.fillRect(-15, -112, 30, 4);
+        // Rifle
         ctx.fillStyle = "#6b381b";
         ctx.fillRect(-10, -56, 26, 7);
         ctx.fillStyle = "#94a3b8";
         ctx.fillRect(16, -55, 28, 4);
       } else if (character === "fraudlund") {
+        // Mini Fraudlund (Short, white skin, hoodie, water balloons!)
+        // Short legs
         ctx.strokeStyle = "#1e293b";
         ctx.lineWidth = 8;
         ctx.lineCap = "round";
@@ -182,6 +196,7 @@ function CharacterPortraitCanvas({
         ctx.moveTo(7, -20);
         ctx.lineTo(8, -2);
         ctx.stroke();
+        // Short compact hoodie body
         ctx.fillStyle = "#0284c7";
         ctx.beginPath();
         ctx.roundRect(-18, -50, 36, 32, 8);
@@ -189,6 +204,7 @@ function CharacterPortraitCanvas({
         ctx.strokeStyle = "#bae6fd";
         ctx.lineWidth = 2;
         ctx.stroke();
+        // Pale / white-skinned round head
         ctx.fillStyle = "#fff5ee";
         ctx.beginPath();
         ctx.arc(0, -64, 17, 0, Math.PI * 2);
@@ -196,6 +212,7 @@ function CharacterPortraitCanvas({
         ctx.strokeStyle = "#d6c3b6";
         ctx.lineWidth = 1.6;
         ctx.stroke();
+        // Blonde/light tousled hair
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
         ctx.moveTo(-17, -69);
@@ -205,6 +222,7 @@ function CharacterPortraitCanvas({
         ctx.lineTo(16, -70);
         ctx.closePath();
         ctx.fill();
+        // Smirk & eyes
         ctx.fillStyle = "#0f172a";
         ctx.beginPath();
         ctx.arc(-5, -65, 2.3, 0, Math.PI * 2);
@@ -215,6 +233,7 @@ function CharacterPortraitCanvas({
         ctx.beginPath();
         ctx.arc(1, -58, 5, 0.1 * Math.PI, 0.8 * Math.PI);
         ctx.stroke();
+        // Colorful Water Balloons in hand!
         const balloons = [
           { x: 26, y: -48, c: "#22d3ee" },
           { x: 35, y: -38, c: "#f472b6" },
@@ -231,6 +250,7 @@ function CharacterPortraitCanvas({
           ctx.fill();
         }
       } else {
+        // Mini Lulu target portrait
         ctx.fillStyle = "#1c162b";
         ctx.beginPath();
         ctx.roundRect(-16, -64, 32, 42, 7);
@@ -269,12 +289,7 @@ function CharacterPortraitCanvas({
       ref={canvasRef}
       width={180}
       height={150}
-      style={{
-        width: "180px",
-        height: "150px",
-        display: "block",
-        margin: "0 auto",
-      }}
+      style={{ width: "180px", height: "150px", display: "block", margin: "0 auto" }}
     />
   );
 }
@@ -335,6 +350,7 @@ export default function CharacterSelectScreen({
         transition: "background 0.4s ease",
       }}
     >
+      {/* Smooth Transition Curtain */}
       <div
         style={{
           position: "fixed",
@@ -347,6 +363,7 @@ export default function CharacterSelectScreen({
         }}
       />
 
+      {/* Loading & Title Banner */}
       <section
         style={{
           width: "100%",
@@ -411,6 +428,7 @@ export default function CharacterSelectScreen({
           </button>
         </div>
 
+        {/* Smooth Loading Progress Bar */}
         <div
           style={{
             marginTop: "12px",
@@ -433,6 +451,7 @@ export default function CharacterSelectScreen({
         </div>
       </section>
 
+      {/* All Characters Roster Grid */}
       <section
         style={{
           width: "100%",
@@ -538,6 +557,7 @@ export default function CharacterSelectScreen({
           );
         })}
 
+        {/* Target / Rival Card: Lulu */}
         <div
           style={{
             background: "rgba(18, 11, 28, 0.72)",
@@ -603,6 +623,7 @@ export default function CharacterSelectScreen({
         </div>
       </section>
 
+      {/* Mode Picker + Launch Button */}
       <section
         style={{
           width: "100%",
@@ -668,13 +689,43 @@ export default function CharacterSelectScreen({
               Force Lulu to carry bricks, mix cement &amp; fix rails for ₹ daily wage!
             </div>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedMode("backstory")}
+            style={{
+              background:
+                selectedMode === "backstory"
+                  ? "#4f46e5"
+                  : "rgba(255,255,255,0.06)",
+              color: "#ffffff",
+              border:
+                selectedMode === "backstory"
+                  ? "2px solid #fde047"
+                  : "1px solid rgba(255,255,255,0.16)",
+              borderRadius: "12px",
+              padding: "10px 16px",
+              cursor: "pointer",
+              textAlign: "left",
+            }}
+          >
+            <div style={{ fontSize: "14px", fontWeight: 900 }}>
+              3. Lulu&apos;s Backstory (2:06 Story)
+            </div>
+            <div style={{ fontSize: "11px", opacity: 0.85 }}>
+              Rainy Mumbai slums, Discord, forced CS, tuition &amp; crying to sleep
+            </div>
+          </button>
         </div>
 
         <button
           type="button"
           onClick={handleLaunch}
           style={{
-            background: "linear-gradient(135deg, #ef4444, #f59e0b)",
+            background:
+              selectedMode === "backstory"
+                ? "linear-gradient(135deg, #4f46e5, #0ea5e9)"
+                : "linear-gradient(135deg, #ef4444, #f59e0b)",
             color: "#ffffff",
             border: "2px solid #fef08a",
             borderRadius: "12px",
@@ -685,7 +736,9 @@ export default function CharacterSelectScreen({
             boxShadow: "0 0 24px rgba(245, 158, 11, 0.45)",
           }}
         >
-          PLAY AS {HERO_CARDS.find((c) => c.id === selectedHero)?.name.toUpperCase()} →
+          {selectedMode === "backstory"
+            ? "WATCH LULU'S BACKSTORY (2:06) →"
+            : `PLAY AS ${HERO_CARDS.find((c) => c.id === selectedHero)?.name.toUpperCase()} →`}
         </button>
       </section>
     </main>
