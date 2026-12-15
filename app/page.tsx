@@ -7,6 +7,7 @@ import CharacterSelectScreen, {
   type GameMode,
   type HeroId,
 } from "./CharacterSelectScreen";
+import LuluBackstoryMode from "./LuluBackstoryMode";
 
 interface Particle {
   x: number;
@@ -210,6 +211,18 @@ export default function DeadRailsLuluPage() {
         onStart={(hero, mode) => {
           setSelectedHero(hero);
           setGameMode(mode);
+          setStage("game");
+        }}
+      />
+    );
+  }
+
+  if (gameMode === "backstory") {
+    return (
+      <LuluBackstoryMode
+        onBackToSelect={() => setStage("select")}
+        onPlayArena={() => {
+          setGameMode("arena");
           setStage("game");
         }}
       />
@@ -4393,6 +4406,13 @@ function DeadRails2DGame({
             style={btnStyle("#b45309", "#fef3c7")}
           >
             {mode === "arena" ? "Switch: Dihadi Mode" : "Switch: Arena Mode"}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeMode("backstory")}
+            style={btnStyle("#4f46e5", "#e0e7ff")}
+          >
+            Lulu&apos;s Backstory
           </button>
           <button
             type="button"
