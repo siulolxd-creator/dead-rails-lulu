@@ -27,14 +27,21 @@ interface Spark3D {
   maxLife: number;
 }
 
-const TOTAL_DURATION = 11.6;
+const TOTAL_DURATION = 11.4;
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const completedRef = useRef(false);
+  const fadingOutRef = useRef(false);
 
   const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const [fadeOpacity, setFadeOpacity] = useState(1);
   const [subtitle, setSubtitle] = useState<{
     speaker: string;
     color: string;
@@ -59,6 +66,15 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
     }
     onComplete();
   }, [onComplete]);
+
+  const triggerSmoothExit = useCallback(() => {
+    if (fadingOutRef.current || completedRef.current) return;
+    fadingOutRef.current = true;
+    setFadeOpacity(1);
+    window.setTimeout(() => {
+      finishIntro();
+    }, 480);
+  }, [finishIntro]);
 
   const playSfx = useCallback((type: "slam" | "whip" | "slap" | "growl") => {
     if (typeof window === "undefined") return;
@@ -186,19 +202,26 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
   }, []);
 
   useEffect(() => {
+    const fadeInTimer = window.setTimeout(() => {
+      if (!fadingOutRef.current) setFadeOpacity(0);
+    }, 40);
+
     const container = mountRef.current;
-    if (!container) return;
+    if (!container) return () => window.clearTimeout(fadeInTimer);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b0814);
-    scene.fog = new THREE.FogExp2(0x0b0814, 0.045);
+    scene.fog = new THREE.FogExp2(0x0b0814, 0.042);
 
     const width = container.clientWidth || 1100;
     const height = container.clientHeight || 600;
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
     camera.position.set(2.4, 2.55, 4.4);
-    camera.lookAt(-0.4, 1.4, -1.6);
+    const camTarget = new THREE.Vector3(-0.2, 1.55, -1.7);
+    const desiredCamPos = new THREE.Vector3(2.4, 2.55, 4.4);
+    const desiredLookAt = new THREE.Vector3(-0.2, 1.55, -1.7);
+    camera.lookAt(camTarget);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -212,10 +235,10 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const ambient = new THREE.AmbientLight(0x8a7fb8, 0.72);
+    const ambient = new THREE.AmbientLight(0x8a7fb8, 0.75);
     scene.add(ambient);
 
-    const ceilingLight = new THREE.DirectionalLight(0xd8ccff, 0.75);
+    const ceilingLight = new THREE.DirectionalLight(0xd8ccff, 0.78);
     ceilingLight.position.set(2, 7, 3);
     ceilingLight.castShadow = true;
     scene.add(ceilingLight);
@@ -742,7 +765,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
         voiceRole: "lulu",
       },
       {
-        time: 3.4,
+        time: 3.3,
         fired: false,
         speaker: "lulu's papa",
         speakerColor: "#ef4444",
@@ -751,7 +774,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
         sfx: "slam",
       },
       {
-        time: 5.5,
+        time: 5.3,
         fired: false,
         speaker: "Roblox Friend",
         speakerColor: "#38bdf8",
@@ -759,7 +782,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
         voiceRole: "friend",
       },
       {
-        time: 6.7,
+        time: 6.5,
         fired: false,
         speaker: "lulu's papa",
         speakerColor: "#ef4444",
@@ -768,7 +791,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
         sfx: "growl",
       },
       {
-        time: 8.1,
+        time: 7.9,
         fired: false,
         speaker: "Lulu",
         speakerColor: "#c084fc",
@@ -777,7 +800,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
       },
     ];
 
-    const hitTimes = [8.6, 9.45, 10.3];
+    const hitTimes = [8.4, 9.25, 10.1];
     const hitFired = [false, false, false];
     const hitWords = ["WHACK!!", "CRACK!!", "MEGA WHOOP!!"];
 
@@ -813,89 +836,114 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
           });
           if (cue.sfx) playSfx(cue.sfx);
           if (cue.voiceRole) speakLine(cue.text, cue.voiceRole);
-          if (cue.sfx === "slam") shake = 0.28;
+          if (cue.sfx === "slam") shake = 0.24;
         }
       }
 
-      monitorGlow.intensity = 2.0 + Math.sin(t * 14) * 0.35;
+      monitorGlow.intensity = 2.0 + Math.sin(t * 10) * 0.25;
       rgbGlow.color.setHSL((t * 0.22) % 1, 0.85, 0.55);
 
-      if (t < 3.4) {
-        luluArmL.rotation.x = -1.1 + Math.sin(t * 22) * 0.14;
-        luluArmR.rotation.x = -1.1 - Math.sin(t * 22) * 0.14;
-        fArmL.rotation.x = -1.1 + Math.cos(t * 20) * 0.14;
-        fArmR.rotation.x = -1.1 - Math.cos(t * 20) * 0.14;
-        luluHead.rotation.y = Math.sin(t * 3) * 0.12;
-        fHead.rotation.y = -0.15 + Math.sin(t * 3.5) * 0.15;
+      const doorOpen = smoothstep(3.3, 3.85, t);
+      doorPivot.rotation.y = -doorOpen * 1.95;
 
-        camera.position.set(
-          2.2 - t * 0.35,
-          2.45 + Math.sin(t * 1.2) * 0.08,
-          3.9 - t * 0.18
+      const ambientMix = smoothstep(3.3, 4.4, t);
+      ambient.color.setRGB(
+        THREE.MathUtils.lerp(0.54, 0.55, ambientMix),
+        THREE.MathUtils.lerp(0.5, 0.23, ambientMix),
+        THREE.MathUtils.lerp(0.72, 0.32, ambientMix)
+      );
+      rageLight.intensity =
+        smoothstep(3.3, 4.5, t) * (4.4 + Math.sin(t * 16) * 0.65);
+
+      if (t < 3.3) {
+        const p = smoothstep(0, 3.3, t);
+        luluArmL.rotation.x = -1.1 + Math.sin(t * 20) * 0.14;
+        luluArmR.rotation.x = -1.1 - Math.sin(t * 20) * 0.14;
+        fArmL.rotation.x = -1.1 + Math.cos(t * 18) * 0.14;
+        fArmR.rotation.x = -1.1 - Math.cos(t * 18) * 0.14;
+        luluHead.rotation.y = Math.sin(t * 2.8) * 0.12;
+        fHead.rotation.y = -0.15 + Math.sin(t * 3.1) * 0.15;
+
+        desiredCamPos.set(
+          THREE.MathUtils.lerp(2.4, 1.05, p),
+          2.45 + Math.sin(t * 1.2) * 0.06,
+          THREE.MathUtils.lerp(4.2, 3.25, p)
         );
-        camera.lookAt(-0.15, 1.55, -1.7);
-      } else if (t < 6.3) {
-        const p = Math.min(1, (t - 3.4) / 0.45);
-        doorPivot.rotation.y = -p * 1.95;
-        rageLight.intensity = 3.8 * p + Math.sin(t * 18) * 0.5;
-        ambient.color.setHex(0x8c3b52);
-
-        const walkP = Math.min(1, (t - 3.5) / 2.2);
-        wolfGroup.position.x = 4.9 - walkP * 3.1;
-        wolfGroup.position.z = 1.9 - walkP * 1.35;
+        desiredLookAt.set(-0.15, 1.55, -1.7);
+      } else if (t < 6.2) {
+        const walkP = smoothstep(3.4, 5.8, t);
+        wolfGroup.position.x = THREE.MathUtils.lerp(4.9, 1.8, walkP);
+        wolfGroup.position.z = THREE.MathUtils.lerp(1.9, 0.55, walkP);
         wolfGroup.rotation.y = -2.25;
-        wLegL.rotation.x = Math.sin(t * 10) * 0.45 * (1 - Math.floor(walkP));
-        wLegR.rotation.x = -Math.sin(t * 10) * 0.45 * (1 - Math.floor(walkP));
-        wHeadGroup.rotation.z = Math.sin(t * 24) * 0.05;
+        const stepAmp = Math.sin(walkP * Math.PI) * 0.45;
+        wLegL.rotation.x = Math.sin(t * 10) * stepAmp;
+        wLegR.rotation.x = -Math.sin(t * 10) * stepAmp;
+        wHeadGroup.rotation.z = Math.sin(t * 20) * 0.04;
 
-        const turnP = Math.min(1, Math.max(0, (t - 4.3) / 0.5));
-        luluGroup.rotation.y = Math.PI - turnP * (Math.PI * 0.78);
-        luluHead.position.y = 1.76 + Math.sin(t * 30) * 0.03;
+        const turnP = smoothstep(4.0, 4.7, t);
+        luluGroup.rotation.y = THREE.MathUtils.lerp(Math.PI, 0.72, turnP);
 
-        if (t > 5.3) {
-          const flee = t - 5.3;
-          friendGroup.rotation.y = -Math.PI / 2;
-          friendGroup.position.x = 0.75 - flee * 4.4;
-          friendGroup.position.y = Math.abs(Math.sin(flee * 14)) * 0.42;
+        if (t > 5.15) {
+          const flee = smoothstep(5.15, 6.4, t);
+          friendGroup.rotation.y = THREE.MathUtils.lerp(
+            Math.PI,
+            -Math.PI / 2,
+            smoothstep(5.15, 5.45, t)
+          );
+          friendGroup.position.x = THREE.MathUtils.lerp(0.75, -5.2, flee);
+          friendGroup.position.y = Math.abs(Math.sin(t * 14)) * 0.38;
         }
 
-        const camP = Math.min(1, (t - 3.4) / 0.8);
-        camera.position.lerp(new THREE.Vector3(-1.3, 2.25, 3.3), camP * 0.14);
-        camera.lookAt(wolfGroup.position.x, 2.1, wolfGroup.position.z);
-      } else if (t < 8.5) {
-        const p = Math.min(1, (t - 6.3) / 1.9);
-        wolfGroup.position.x = 1.8 - p * 1.75;
-        wolfGroup.position.z = 0.55 - p * 1.35;
-        wolfGroup.rotation.y = -2.35;
-        wLegL.rotation.x = Math.sin(t * 12) * 0.5;
-        wLegR.rotation.x = -Math.sin(t * 12) * 0.5;
-
-        beltArmPivot.rotation.x = -2.65 - Math.sin(t * 28) * 0.08;
-        beltGroup.rotation.x = 0.45;
-        rageLight.intensity = 5.2 + Math.sin(t * 22) * 1.1;
-
-        luluGroup.position.x = -0.95 - p * 0.75;
-        luluGroup.position.z = -1.25 + p * 0.45;
-        luluGroup.rotation.y = 0.9;
-        luluArmL.rotation.x = -2.3 + Math.sin(t * 28) * 0.35;
-        luluArmR.rotation.x = -2.3 - Math.sin(t * 28) * 0.35;
-
+        desiredCamPos.set(-1.15, 2.28, 3.28);
+        desiredLookAt.set(
+          THREE.MathUtils.lerp(
+            0.4,
+            wolfGroup.position.x * 0.75,
+            smoothstep(3.3, 4.4, t)
+          ),
+          1.95,
+          THREE.MathUtils.lerp(
+            -1.2,
+            wolfGroup.position.z,
+            smoothstep(3.3, 4.4, t)
+          )
+        );
+      } else if (t < 8.3) {
         friendGroup.visible = false;
+        const p = smoothstep(6.2, 8.1, t);
+        wolfGroup.position.x = THREE.MathUtils.lerp(1.8, 0.05, p);
+        wolfGroup.position.z = THREE.MathUtils.lerp(0.55, -0.8, p);
+        wolfGroup.rotation.y = -2.35;
+        const stepAmp = Math.sin(p * Math.PI) * 0.45;
+        wLegL.rotation.x = Math.sin(t * 11) * stepAmp;
+        wLegR.rotation.x = -Math.sin(t * 11) * stepAmp;
 
-        camera.position.set(0.35, 2.35, 3.25);
-        camera.lookAt(-0.7, 1.55, -0.75);
+        const raiseP = smoothstep(6.2, 7.1, t);
+        beltArmPivot.rotation.x =
+          THREE.MathUtils.lerp(0, -2.65, raiseP) - Math.sin(t * 24) * 0.06;
+        beltGroup.rotation.x = THREE.MathUtils.lerp(0, 0.45, raiseP);
+
+        luluGroup.position.x = THREE.MathUtils.lerp(-0.95, -1.7, p);
+        luluGroup.position.z = THREE.MathUtils.lerp(-1.25, -0.8, p);
+        luluGroup.rotation.y = THREE.MathUtils.lerp(0.72, 0.92, p);
+        luluArmL.rotation.x = -2.2 + Math.sin(t * 24) * 0.3;
+        luluArmR.rotation.x = -2.2 - Math.sin(t * 24) * 0.3;
+
+        desiredCamPos.set(0.35, 2.32, 3.15);
+        desiredLookAt.set(-0.7, 1.55, -0.75);
       } else {
-        const localT = t - 8.5;
+        const localT = t - 8.3;
         const swingCycle = (localT % 0.85) / 0.85;
         if (swingCycle < 0.35) {
-          beltArmPivot.rotation.x = -2.75;
+          const wu = smoothstep(0, 0.35, swingCycle);
+          beltArmPivot.rotation.x = THREE.MathUtils.lerp(-0.6, -2.75, wu);
         } else if (swingCycle < 0.6) {
-          const sp = (swingCycle - 0.35) / 0.25;
-          beltArmPivot.rotation.x = -2.75 + sp * 3.3;
+          const sp = smoothstep(0.35, 0.6, swingCycle);
+          beltArmPivot.rotation.x = THREE.MathUtils.lerp(-2.75, 0.55, sp);
           beltGroup.rotation.x = -0.55;
         } else {
-          const rp = (swingCycle - 0.6) / 0.4;
-          beltArmPivot.rotation.x = 0.55 - rp * 2.8;
+          const rp = smoothstep(0.6, 1.0, swingCycle);
+          beltArmPivot.rotation.x = THREE.MathUtils.lerp(0.55, -0.6, rp);
         }
 
         for (let i = 0; i < hitTimes.length; i++) {
@@ -903,7 +951,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
             hitFired[i] = true;
             playSfx("whip");
             playSfx("slap");
-            shake = 0.32;
+            shake = 0.26;
             setImpactWord(hitWords[i]);
             spawnSparks3D(
               new THREE.Vector3(
@@ -911,27 +959,37 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
                 1.45,
                 luluGroup.position.z
               ),
-              20
+              22
             );
           }
         }
 
-        luluGroup.rotation.z = Math.sin(localT * 26) * 0.45;
-        luluGroup.position.y = Math.abs(Math.sin(localT * 10)) * 0.65;
-        luluGroup.position.x = -1.7 - Math.min(1.1, localT * 0.35);
+        luluGroup.rotation.z = Math.sin(localT * 22) * 0.38;
+        luluGroup.position.y = Math.abs(Math.sin(localT * 9.5)) * 0.55;
+        luluGroup.position.x = -1.7 - smoothstep(8.3, 11.2, t) * 0.95;
 
-        camera.position.set(
-          -0.2 + Math.sin(localT * 2.5) * 0.35,
-          2.15,
-          2.9 - Math.min(0.8, localT * 0.25)
+        desiredCamPos.set(
+          -0.25 + Math.sin(localT * 2.2) * 0.28,
+          2.12,
+          THREE.MathUtils.lerp(3.1, 2.25, smoothstep(8.3, 11.2, t))
         );
-        camera.lookAt(-1.0, 1.5, -0.75);
+        desiredLookAt.set(-1.05, 1.5, -0.75);
+
+        if (t >= TOTAL_DURATION - 0.65 && !fadingOutRef.current) {
+          fadingOutRef.current = true;
+          setFadeOpacity(1);
+        }
       }
+
+      const camLerp = 1 - Math.exp(-5.5 * dt);
+      camera.position.lerp(desiredCamPos, camLerp);
+      camTarget.lerp(desiredLookAt, camLerp);
+      camera.lookAt(camTarget);
 
       if (shake > 0) {
         camera.position.x += (Math.random() - 0.5) * shake;
         camera.position.y += (Math.random() - 0.5) * shake;
-        shake = Math.max(0, shake - dt * 1.4);
+        shake = Math.max(0, shake - dt * 1.3);
       }
 
       for (let i = sparks.length - 1; i >= 0; i--) {
@@ -965,6 +1023,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
     animId = window.requestAnimationFrame(animate);
 
     return () => {
+      window.clearTimeout(fadeInTimer);
       window.cancelAnimationFrame(animId);
       window.removeEventListener("resize", onResize);
       renderer.dispose();
@@ -975,6 +1034,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
     <main
       onClick={unlockAudio}
       style={{
+        position: "relative",
         minHeight: "100vh",
         background: "radial-gradient(circle at top, #1d0914 0%, #07050c 75%)",
         padding: "18px 16px 28px",
@@ -985,6 +1045,18 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
         gap: "14px",
       }}
     >
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "#07050c",
+          opacity: fadeOpacity,
+          transition: "opacity 0.55s ease",
+          pointerEvents: "none",
+          zIndex: 40,
+        }}
+      />
+
       <div
         style={{
           width: "100%",
@@ -1045,7 +1117,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              finishIntro();
+              triggerSmoothExit();
             }}
             style={{
               background: "#dc2626",
@@ -1059,7 +1131,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
               boxShadow: "0 0 18px rgba(220, 38, 38, 0.45)",
             }}
           >
-            Skip Intro → Play 2D Game
+            Skip Intro → Character Select
           </button>
         </div>
       </div>
@@ -1166,7 +1238,7 @@ export default function IntroCutscene3D({ onComplete }: IntroCutscene3DProps) {
           textAlign: "center",
         }}
       >
-        3D cutscene transitions automatically into the 2D Dead Rails game when finished.
+        3D cutscene transitions smoothly into the Character Select &amp; Loading screen.
       </p>
     </main>
   );
