@@ -8,6 +8,7 @@ import CharacterSelectScreen, {
   type HeroId,
 } from "./CharacterSelectScreen";
 import LuluBackstoryMode from "./LuluBackstoryMode";
+import LuluSohelMode from "./LuluSohelMode";
 
 interface Particle {
   x: number;
@@ -220,6 +221,18 @@ export default function DeadRailsLuluPage() {
   if (gameMode === "backstory") {
     return (
       <LuluBackstoryMode
+        onBackToSelect={() => setStage("select")}
+        onPlayArena={() => {
+          setGameMode("arena");
+          setStage("game");
+        }}
+      />
+    );
+  }
+
+  if (gameMode === "sohel") {
+    return (
+      <LuluSohelMode
         onBackToSelect={() => setStage("select")}
         onPlayArena={() => {
           setGameMode("arena");
@@ -4413,6 +4426,13 @@ function DeadRails2DGame({
             style={btnStyle("#4f46e5", "#e0e7ff")}
           >
             Lulu&apos;s Backstory
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeMode("sohel")}
+            style={btnStyle("#be123c", "#ffe4e6")}
+          >
+            Lulu &amp; Sohel
           </button>
           <button
             type="button"
