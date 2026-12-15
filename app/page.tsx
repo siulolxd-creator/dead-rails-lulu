@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LULU_IMAGE_DATA_URL } from "./luluImage";
 import IntroCutscene3D from "./IntroCutscene3D";
+import CharacterSelectScreen, {
+  type GameMode,
+  type HeroId,
+} from "./CharacterSelectScreen";
 
 interface Particle {
   x: number;
@@ -14,7 +18,7 @@ interface Particle {
   alpha: number;
   life: number;
   maxLife: number;
-  shape: "circle" | "spark" | "star" | "dust";
+  shape: "circle" | "spark" | "star" | "dust" | "water";
   rotation: number;
   vRot: number;
 }
@@ -32,7 +36,7 @@ interface FloatingText {
 }
 
 interface SpeechBubble {
-  target: "wolf" | "lulu" | "apex";
+  target: "wolf" | "lulu" | "apex" | "fraudlund";
   text: string;
   timer: number;
 }
@@ -58,6 +62,17 @@ interface Bullet {
   life: number;
 }
 
+interface WaterBalloon {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  radius: number;
+  mega: boolean;
+  life: number;
+}
+
 interface Star {
   x: number;
   y: number;
@@ -74,6 +89,8 @@ interface SmokePuff {
   vy: number;
 }
 
+type DihadiTask = "bricks" | "cement" | "rails" | "slacking";
+
 interface GameStats {
   whoops: number;
   combo: number;
@@ -88,11 +105,25 @@ interface GameStats {
   hypeTimer: number;
   chargePercent: number;
   inRange: boolean;
+  dihadiEarned: number;
+  dihadiShifts: number;
+  dihadiTask: DihadiTask;
+  motivation: number;
+  bricksStacked: number;
 }
 
 const CANVAS_W = 1100;
 const CANVAS_H = 600;
 const GROUND_Y = 492;
+
+const DIHADI_STATIONS = {
+  bricksX: 215,
+  wallX: 385,
+  cementX: 575,
+  railsX: 895,
+};
+
+const BALLOON_COLORS = ["#22d3ee", "#f472b6", "#a3e635", "#facc15"];
 
 const WOLF_LINES = [
   "HAP BHOSDIKE",
@@ -102,6 +133,14 @@ const WOLF_LINES = [
   "COME TO PAPA!",
   "HAP BHOSDIKE!!",
   "HAP BC!!",
+];
+
+const WOLF_DIHADI_LINES = [
+  "NO ROBLOX! DO DIHADI!!",
+  "EARN YOUR DAILY WAGE LULU!",
+  "CARRY THOSE BRICKS FASTER!",
+  "HAP BC!! BACK TO WORK!",
+  "FINISH YOUR PATNA SHIFT!",
 ];
 
 const LULU_HIT_LINES = [
@@ -114,6 +153,13 @@ const LULU_HIT_LINES = [
   "IM KENYATI!! *SOB*",
 ];
 
+const LULU_DIHADI_LINES = [
+  "SORRY PAPA!! IM WORKING!!",
+  "*SOB* MY HANDS HURT FROM BRICKS!!",
+  "OK OK MIXING CEMENT PAPA!!",
+  "DONT BEAT MY GAND!! ILL FIX THE RAILS!!",
+];
+
 const LULU_TAUNT_LINES = [
   "Heh... all according to plan.",
   "You'll never catch Zero!",
@@ -121,9 +167,13 @@ const LULU_TAUNT_LINES = [
   "Too slow, Papa!",
 ];
 
-const APEX_LINES = [
-  "COME TO PAPA APEX!",
-  "ALL HAIL GT SCANS!",
+const APEX_LINES = ["COME TO PAPA APEX!", "ALL HAIL GT SCANS!"];
+
+const FRAUDLUND_LINES = [
+  "SPLASH TIME!!",
+  "GET WATER BALLOONED!!",
+  "SOAKED BY FRAUDLUND!!",
+  "SHORT KING SPLASH!!",
 ];
 
 const HIT_WORDS = [
@@ -136,20 +186,66 @@ const HIT_WORDS = [
   "BELTED!",
 ];
 
-export default function DeadRailsLuluPage() {
-  const [showIntro, setShowIntro] = useState(true);
+const HERO_DISPLAY: Record<HeroId, string> = {
+  wolf: "lulu's papa",
+  apex: "Apex",
+  fraudlund: "Fraudlund",
+};
 
-  if (showIntro) {
-    return <IntroCutscene3D onComplete={() => setShowIntro(false)} />;
+export default function DeadRailsLuluPage() {
+  const [stage, setStage] = useState<"intro" | "select" | "game">("intro");
+  const [selectedHero, setSelectedHero] = useState<HeroId>("wolf");
+  const [gameMode, setGameMode] = useState<GameMode>("arena");
+
+  if (stage === "intro") {
+    return <IntroCutscene3D onComplete={() => setStage("select")} />;
   }
 
-  return <DeadRails2DGame onReplayIntro={() => setShowIntro(true)} />;
+  if (stage === "select") {
+    return (
+      <CharacterSelectScreen
+        initialHero={selectedHero}
+        initialMode={gameMode}
+        onReplayIntro={() => setStage("intro")}
+        onStart={(hero, mode) => {
+          setSelectedHero(hero);
+          setGameMode(mode);
+          setStage("game");
+        }}
+      />
+    );
+  }
+
+  return (
+    <DeadRails2DGame
+      hero={selectedHero}
+      mode={gameMode}
+      onChangeMode={(m) => setGameMode(m)}
+      onOpenSelect={() => setStage("select")}
+      onReplayIntro={() => setStage("intro")}
+    />
+  );
 }
 
-function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
+function DeadRails2DGame({
+  hero,
+  mode,
+  onChangeMode,
+  onOpenSelect,
+  onReplayIntro,
+}: {
+  hero: HeroId;
+  mode: GameMode;
+  onChangeMode: (m: GameMode) => void;
+  onOpenSelect: () => void;
+  onReplayIntro: () => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const luluImgRef = useRef<HTMLImageElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const heroRef = useRef<HeroId>(hero);
+  const modeRef = useRef<GameMode>(mode);
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
@@ -160,6 +256,8 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
 
   const [autoChase, setAutoChase] = useState(false);
   const autoChaseRef = useRef(false);
+
+  const [fadeOpacity, setFadeOpacity] = useState(1);
 
   const [stats, setStats] = useState<GameStats>({
     whoops: 0,
@@ -175,13 +273,17 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     hypeTimer: 0,
     chargePercent: 0,
     inRange: false,
+    dihadiEarned: 0,
+    dihadiShifts: 0,
+    dihadiTask: "bricks",
+    motivation: 100,
+    bricksStacked: 0,
   });
 
   const keysRef = useRef<Record<string, boolean>>({});
   const pointerDownRef = useRef(false);
   const pointerXRef = useRef<number | null>(null);
 
-  // Mutable simulation state stored in ref for smooth 60fps Canvas loop
   const gameRef = useRef({
     time: 0,
     hitStop: 0,
@@ -193,7 +295,6 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     roundBannerTimer: 0,
     roundBannerText: "",
 
-    // Train background animation
     trainX: -260,
     smokePuffs: [] as SmokePuff[],
     stars: Array.from({ length: 58 }, () => ({
@@ -213,8 +314,6 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       walkPhase: 0,
       onGround: true,
       slowTimer: 0,
-
-      // Belt attack state
       state: "idle" as "idle" | "charging" | "swinging" | "recover",
       chargeTime: 0,
       swingProgress: 0,
@@ -222,7 +321,6 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       swingHitApplied: false,
       swingPower: 1,
       recoverTimer: 0,
-      beltWhipAngle: 0,
     },
 
     // Lulu (Lelouch) state
@@ -248,18 +346,9 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       groundedCount: 0,
     },
 
-    // Score & Blood Moon state
-    whoops: 0,
-    combo: 0,
-    bestCombo: 0,
-    comboTimer: 0,
-    rage: 0,
-    bloodMoon: false,
-    bloodMoonTimer: 0,
-
-    // Dead Rails Frontier Shooter Sidekick Apex state
+    // Apex state
     apex: {
-      x: 135,
+      x: 155,
       y: GROUND_Y,
       vx: 0,
       vy: 0,
@@ -271,11 +360,52 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       muzzleFlashTimer: 0,
       recoilTimer: 0,
       shootCooldown: 0,
+      chargeTime: 0,
+      charging: false,
       lineIndex: 0,
     },
 
-    // Visual effects & bullets
+    // Fraudlund state (white skin, short stature, water balloons)
+    fraudlund: {
+      x: 95,
+      y: GROUND_Y,
+      vx: 0,
+      vy: 0,
+      facing: 1 as 1 | -1,
+      walkPhase: 0,
+      onGround: true,
+      throwCooldown: 0,
+      throwAnimTimer: 0,
+      chargeTime: 0,
+      charging: false,
+      balloonIndex: 0,
+      lineIndex: 0,
+    },
+
+    // Dihadi Mode (Bihar) state
+    dihadi: {
+      earned: 0,
+      shifts: 0,
+      task: "bricks" as DihadiTask,
+      phase: "toSource" as "toSource" | "working" | "toWall",
+      progress: 0,
+      carryingBrick: false,
+      bricksStacked: 0,
+      motivation: 100,
+      slackTimer: 6.5,
+      hammerSwing: 0,
+    },
+
+    whoops: 0,
+    combo: 0,
+    bestCombo: 0,
+    comboTimer: 0,
+    rage: 0,
+    bloodMoon: false,
+    bloodMoonTimer: 0,
+
     bullets: [] as Bullet[],
+    waterBalloons: [] as WaterBalloon[],
     particles: [] as Particle[],
     floatingTexts: [] as FloatingText[],
     beltTrails: [] as BeltTrail[],
@@ -283,18 +413,59 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
   });
 
   useEffect(() => {
+    const t = window.setTimeout(() => setFadeOpacity(0), 40);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    heroRef.current = hero;
+  }, [hero]);
+
+  useEffect(() => {
+    modeRef.current = mode;
+    const g = gameRef.current;
+    if (mode === "dihadi") {
+      g.bloodMoon = false;
+      g.bloodMoonTimer = 0;
+      g.dihadi.task = "bricks";
+      g.dihadi.phase = "toSource";
+      g.dihadi.progress = 0;
+      g.dihadi.motivation = 100;
+      g.speech = {
+        target: "wolf",
+        text: "NO ROBLOX! DO DIHADI IN PATNA!!",
+        timer: 2.3,
+      };
+    } else {
+      g.speech = {
+        target: "wolf",
+        text: "GET OVER HERE LULU!",
+        timer: 2.0,
+      };
+    }
+  }, [mode]);
+
+  useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
 
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
-    if (!voiceEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (
+      !voiceEnabled &&
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window
+    ) {
       window.speechSynthesis.cancel();
     }
   }, [voiceEnabled]);
 
   const speakVoiceline = useCallback(
-    (text: string, who: "wolf" | "lulu" | "apex", force = false) => {
+    (
+      text: string,
+      who: "wolf" | "lulu" | "apex" | "fraudlund",
+      force = false
+    ) => {
       if (!voiceEnabledRef.current || typeof window === "undefined") return;
       if (!("speechSynthesis" in window)) return;
       const now = performance.now();
@@ -304,8 +475,22 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         window.speechSynthesis.cancel();
         const spoken = text.replace(/\*/g, "").trim();
         const utter = new SpeechSynthesisUtterance(spoken);
-        utter.rate = who === "wolf" ? 1.05 : who === "apex" ? 1.12 : 1.2;
-        utter.pitch = who === "wolf" ? 0.52 : who === "apex" ? 0.96 : 1.38;
+        utter.rate =
+          who === "wolf"
+            ? 1.05
+            : who === "apex"
+              ? 1.12
+              : who === "fraudlund"
+                ? 1.24
+                : 1.2;
+        utter.pitch =
+          who === "wolf"
+            ? 0.52
+            : who === "apex"
+              ? 0.96
+              : who === "fraudlund"
+                ? 1.48
+                : 1.38;
         utter.volume = 0.95;
         window.speechSynthesis.speak(utter);
       } catch {
@@ -319,7 +504,6 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     autoChaseRef.current = autoChase;
   }, [autoChase]);
 
-  // Preload uploaded Lelouch image from embedded data URL
   useEffect(() => {
     const img = new Image();
     img.src = LULU_IMAGE_DATA_URL;
@@ -328,7 +512,6 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     };
   }, []);
 
-  // Synthesized retro arcade Web Audio effects (zero external assets required)
   const playSound = useCallback(
     (
       type:
@@ -340,6 +523,9 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         | "geass"
         | "hype"
         | "shoot"
+        | "splash"
+        | "clang"
+        | "coin"
     ) => {
       if (!soundEnabledRef.current || typeof window === "undefined") return;
       try {
@@ -364,7 +550,10 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
           const data = buffer.getChannelData(0);
           for (let i = 0; i < bufferSize; i++) {
-            const env = Math.pow(1 - i / bufferSize, type === "mega" ? 1.5 : 2.3);
+            const env = Math.pow(
+              1 - i / bufferSize,
+              type === "mega" ? 1.5 : 2.3
+            );
             data[i] = (Math.random() * 2 - 1) * env;
           }
           const noise = ctx.createBufferSource();
@@ -453,22 +642,23 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           gain.connect(ctx.destination);
           osc.start(now);
           osc.stop(now + 0.23);
-        } else if (type === "hype") {
-          const notes = [440, 554.37, 659.25];
+        } else if (type === "hype" || type === "coin") {
+          const notes =
+            type === "coin" ? [880, 1174.66] : [440, 554.37, 659.25];
           notes.forEach((freq, idx) => {
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
-            osc.type = "triangle";
+            osc.type = type === "coin" ? "sine" : "triangle";
             osc.frequency.setValueAtTime(freq, now + idx * 0.06);
             gain.gain.setValueAtTime(0.18, now + idx * 0.06);
             gain.gain.exponentialRampToValueAtTime(
               0.001,
-              now + idx * 0.06 + 0.25
+              now + idx * 0.06 + 0.24
             );
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start(now + idx * 0.06);
-            osc.stop(now + idx * 0.06 + 0.26);
+            osc.stop(now + idx * 0.06 + 0.25);
           });
         } else if (type === "shoot") {
           const dur = 0.14;
@@ -476,7 +666,8 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
           const data = buffer.getChannelData(0);
           for (let i = 0; i < bufferSize; i++) {
-            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2.2);
+            data[i] =
+              (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2.2);
           }
           const noise = ctx.createBufferSource();
           noise.buffer = buffer;
@@ -503,23 +694,62 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           g2.connect(ctx.destination);
           osc.start(now);
           osc.stop(now + 0.11);
+        } else if (type === "splash") {
+          const dur = 0.22;
+          const bufferSize = Math.floor(ctx.sampleRate * dur);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] =
+              (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.4);
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = "lowpass";
+          filter.frequency.setValueAtTime(2600, now);
+          filter.frequency.exponentialRampToValueAtTime(420, now + dur);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.36, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + dur);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+
+          const osc = ctx.createOscillator();
+          const g2 = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.14);
+          g2.gain.setValueAtTime(0.2, now);
+          g2.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+          osc.connect(g2);
+          g2.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        } else if (type === "clang") {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(780, now);
+          osc.frequency.exponentialRampToValueAtTime(320, now + 0.16);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.19);
         }
       } catch {
-        // Ignore audio errors on restricted devices
+        // Ignore audio errors
       }
     },
     []
   );
 
-  const startCharge = useCallback(() => {
-    const wolf = gameRef.current.wolf;
-    if (wolf.state === "idle") {
-      wolf.state = "charging";
-      wolf.chargeTime = 0;
-    }
-  }, []);
-
-  const releaseSwing = useCallback(() => {
+  // Hero-aware attack start / release + dedicated assist triggers
+  const triggerWolfSwing = useCallback(() => {
     const g = gameRef.current;
     const wolf = g.wolf;
     if (wolf.state === "charging" || wolf.state === "idle") {
@@ -535,24 +765,186 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       wolf.chargeTime = 0;
       playSound(power >= 1.65 ? "mega" : "whip");
       if (Math.random() < 0.45) {
-        const line = WOLF_LINES[Math.floor(Math.random() * WOLF_LINES.length)];
+        const lines =
+          modeRef.current === "dihadi" ? WOLF_DIHADI_LINES : WOLF_LINES;
+        const line = lines[Math.floor(Math.random() * lines.length)];
         g.speech = { target: "wolf", text: line, timer: 1.5 };
         speakVoiceline(line, "wolf");
       }
     }
   }, [playSound, speakVoiceline]);
 
+  const triggerApexShoot = useCallback(
+    (burstCount = 1) => {
+      const g = gameRef.current;
+      const a = g.apex;
+      const l = g.lulu;
+      if (a.shootCooldown > 0 && burstCount === 1) return;
+
+      a.facing = l.x >= a.x ? 1 : -1;
+      a.shootCooldown = burstCount > 1 ? 0.3 : 0.2;
+      a.muzzleFlashTimer = 0.09;
+      a.recoilTimer = 0.14;
+
+      const muzzleX = a.x + a.facing * 72;
+      const muzzleY = a.y - 137;
+      const dx = l.x - muzzleX;
+      const dy = l.y - 88 - muzzleY;
+      const baseAngle = Math.atan2(dy, dx);
+      const speed = 1120;
+
+      for (let k = 0; k < burstCount; k++) {
+        const spread = burstCount > 1 ? (k - (burstCount - 1) / 2) * 0.08 : 0;
+        const ang = baseAngle + spread;
+        g.bullets.push({
+          x: muzzleX,
+          y: muzzleY,
+          prevX: muzzleX,
+          prevY: muzzleY,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          life: 1.4,
+        });
+      }
+
+      for (let i = 0; i < 8; i++) {
+        g.particles.push({
+          x: muzzleX,
+          y: muzzleY,
+          vx: a.facing * (120 + Math.random() * 200),
+          vy: (Math.random() - 0.5) * 180,
+          size: 3 + Math.random() * 3,
+          color: i % 2 === 0 ? "#fde047" : "#fb923c",
+          alpha: 1,
+          life: 0.22,
+          maxLife: 0.22,
+          shape: "spark",
+          rotation: 0,
+          vRot: 0,
+        });
+      }
+
+      g.shakeTime = Math.max(g.shakeTime, 0.07);
+      g.shakeIntensity = Math.max(g.shakeIntensity, 4);
+      playSound("shoot");
+
+      if (Math.random() < 0.45) {
+        const line = APEX_LINES[a.lineIndex % APEX_LINES.length];
+        a.lineIndex += 1;
+        g.speech = { target: "apex", text: line, timer: 1.8 };
+        speakVoiceline(line, "apex");
+      }
+    },
+    [playSound, speakVoiceline]
+  );
+
+  const triggerFraudlundThrow = useCallback(
+    (mega = false) => {
+      const g = gameRef.current;
+      const f = g.fraudlund;
+      const l = g.lulu;
+      if (f.throwCooldown > 0 && !mega) return;
+
+      f.facing = l.x >= f.x ? 1 : -1;
+      f.throwCooldown = mega ? 0.34 : 0.22;
+      f.throwAnimTimer = 0.2;
+
+      const count = mega ? 3 : 1;
+      const startX = f.x + f.facing * 26;
+      const startY = f.y - 72;
+      const dx = l.x - startX;
+      const travelTime = Math.max(0.28, Math.min(0.62, Math.abs(dx) / 620));
+
+      for (let k = 0; k < count; k++) {
+        const offsetX = mega ? (k - 1) * 55 : 0;
+        const targetDx = dx + offsetX;
+        const vx = targetDx / travelTime;
+        const vy = (l.y - 75 - startY - 0.5 * 980 * travelTime * travelTime) / travelTime;
+        const color =
+          BALLOON_COLORS[(f.balloonIndex + k) % BALLOON_COLORS.length];
+        g.waterBalloons.push({
+          x: startX,
+          y: startY,
+          vx,
+          vy,
+          color,
+          radius: mega ? 15 : 12,
+          mega,
+          life: 2.2,
+        });
+      }
+      f.balloonIndex += count;
+      playSound("boing");
+
+      if (Math.random() < 0.55 || mega) {
+        const line =
+          FRAUDLUND_LINES[f.lineIndex % FRAUDLUND_LINES.length];
+        f.lineIndex += 1;
+        g.speech = { target: "fraudlund", text: line, timer: 1.75 };
+        speakVoiceline(line, "fraudlund");
+      }
+    },
+    [playSound, speakVoiceline]
+  );
+
+  const startCharge = useCallback(() => {
+    const g = gameRef.current;
+    const h = heroRef.current;
+    if (h === "wolf") {
+      if (g.wolf.state === "idle") {
+        g.wolf.state = "charging";
+        g.wolf.chargeTime = 0;
+      }
+    } else if (h === "apex") {
+      g.apex.charging = true;
+      g.apex.chargeTime = 0;
+    } else {
+      g.fraudlund.charging = true;
+      g.fraudlund.chargeTime = 0;
+    }
+  }, []);
+
+  const releaseAttack = useCallback(() => {
+    const g = gameRef.current;
+    const h = heroRef.current;
+    if (h === "wolf") {
+      triggerWolfSwing();
+    } else if (h === "apex") {
+      const burst = g.apex.charging && g.apex.chargeTime >= 0.45 ? 3 : 1;
+      g.apex.charging = false;
+      g.apex.chargeTime = 0;
+      triggerApexShoot(burst);
+    } else {
+      const mega = g.fraudlund.charging && g.fraudlund.chargeTime >= 0.45;
+      g.fraudlund.charging = false;
+      g.fraudlund.chargeTime = 0;
+      triggerFraudlundThrow(mega);
+    }
+  }, [triggerApexShoot, triggerFraudlundThrow, triggerWolfSwing]);
+
   const triggerTauntVoiceline = useCallback(() => {
     const g = gameRef.current;
-    const isWolf = Math.random() < 0.55;
-    const pool = isWolf ? WOLF_LINES : LULU_HIT_LINES;
-    const line = pool[Math.floor(Math.random() * pool.length)];
-    g.speech = {
-      target: isWolf ? "wolf" : "lulu",
-      text: line,
-      timer: 1.9,
-    };
-    speakVoiceline(line, isWolf ? "wolf" : "lulu", true);
+    const h = heroRef.current;
+    const pool =
+      h === "apex"
+        ? APEX_LINES
+        : h === "fraudlund"
+          ? FRAUDLUND_LINES
+          : modeRef.current === "dihadi"
+            ? WOLF_DIHADI_LINES
+            : WOLF_LINES;
+    const roll = Math.random();
+    if (roll < 0.45) {
+      const lPool =
+        modeRef.current === "dihadi" ? LULU_DIHADI_LINES : LULU_HIT_LINES;
+      const line = lPool[Math.floor(Math.random() * lPool.length)];
+      g.speech = { target: "lulu", text: line, timer: 1.9 };
+      speakVoiceline(line, "lulu", true);
+    } else {
+      const line = pool[Math.floor(Math.random() * pool.length)];
+      g.speech = { target: h, text: line, timer: 1.9 };
+      speakVoiceline(line, h, true);
+    }
   }, [speakVoiceline]);
 
   const triggerApexHype = useCallback(() => {
@@ -569,11 +961,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     if (!g.bloodMoon) {
       g.rage = Math.min(100, g.rage + 28);
     }
-    g.speech = {
-      target: "apex",
-      text: line,
-      timer: 2.3,
-    };
+    g.speech = { target: "apex", text: line, timer: 2.3 };
     g.floatingTexts.push({
       x: g.wolf.x,
       y: g.wolf.y - 210,
@@ -591,7 +979,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       const colors = ["#10b981", "#f59e0b", "#ef4444", "#ffffff"];
       g.particles.push({
         x: a.x,
-        y: a.y - 110,
+        y: a.y - 140,
         vx: Math.cos(ang) * mag,
         vy: Math.sin(ang) * mag - 110,
         size: 6 + Math.random() * 5,
@@ -608,68 +996,8 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     speakVoiceline(line, "apex", true);
   }, [playSound, speakVoiceline]);
 
-  const triggerApexShoot = useCallback(() => {
-    const g = gameRef.current;
-    const a = g.apex;
-    const l = g.lulu;
-    if (a.shootCooldown > 0) return;
-
-    a.facing = l.x >= a.x ? 1 : -1;
-    a.shootCooldown = 0.22;
-    a.muzzleFlashTimer = 0.09;
-    a.recoilTimer = 0.14;
-
-    const muzzleX = a.x + a.facing * 72;
-    const muzzleY = a.y - 137;
-    const dx = l.x - muzzleX;
-    const dy = l.y - 88 - muzzleY;
-    const dist = Math.max(1, Math.hypot(dx, dy));
-    const speed = 1120;
-
-    g.bullets.push({
-      x: muzzleX,
-      y: muzzleY,
-      prevX: muzzleX,
-      prevY: muzzleY,
-      vx: (dx / dist) * speed,
-      vy: (dy / dist) * speed,
-      life: 1.4,
-    });
-
-    for (let i = 0; i < 8; i++) {
-      g.particles.push({
-        x: muzzleX,
-        y: muzzleY,
-        vx: a.facing * (120 + Math.random() * 200),
-        vy: (Math.random() - 0.5) * 180,
-        size: 3 + Math.random() * 3,
-        color: i % 2 === 0 ? "#fde047" : "#fb923c",
-        alpha: 1,
-        life: 0.22,
-        maxLife: 0.22,
-        shape: "spark",
-        rotation: 0,
-        vRot: 0,
-      });
-    }
-
-    g.shakeTime = Math.max(g.shakeTime, 0.07);
-    g.shakeIntensity = Math.max(g.shakeIntensity, 4);
-    playSound("shoot");
-
-    if (Math.random() < 0.45) {
-      const line = APEX_LINES[a.lineIndex % APEX_LINES.length];
-      a.lineIndex += 1;
-      g.speech = {
-        target: "apex",
-        text: line,
-        timer: 1.8,
-      };
-      speakVoiceline(line, "apex");
-    }
-  }, [playSound, speakVoiceline]);
-
   const triggerBloodMoon = useCallback(() => {
+    if (modeRef.current === "dihadi") return;
     const g = gameRef.current;
     if (g.bloodMoon) {
       g.bloodMoon = false;
@@ -690,13 +1018,43 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     playSound("bloodmoon");
   }, [playSound]);
 
-  const triggerWolfJump = useCallback(() => {
-    const wolf = gameRef.current.wolf;
-    if (wolf.onGround) {
-      wolf.vy = -560;
-      wolf.onGround = false;
+  const triggerHeroJump = useCallback(() => {
+    const g = gameRef.current;
+    const actor =
+      heroRef.current === "wolf"
+        ? g.wolf
+        : heroRef.current === "apex"
+          ? g.apex
+          : g.fraudlund;
+    if (actor.onGround) {
+      actor.vy = -560;
+      actor.onGround = false;
     }
   }, []);
+
+  const assignDihadiTask = useCallback(
+    (task: "bricks" | "cement" | "rails") => {
+      const g = gameRef.current;
+      g.dihadi.task = task;
+      g.dihadi.phase = "toSource";
+      g.dihadi.progress = 0;
+      g.dihadi.carryingBrick = false;
+      g.dihadi.motivation = Math.min(100, g.dihadi.motivation + 25);
+
+      const labelMap = {
+        bricks: "GO CARRY BRICKS!!",
+        cement: "MIX THE CEMENT NOW!!",
+        rails: "FIX THOSE BIHAR RAILS!!",
+      };
+      g.speech = {
+        target: "wolf",
+        text: labelMap[task],
+        timer: 1.7,
+      };
+      speakVoiceline(labelMap[task], "wolf", true);
+    },
+    [speakVoiceline]
+  );
 
   const resetGame = useCallback(() => {
     const g = gameRef.current;
@@ -706,14 +1064,14 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     g.rage = 0;
     g.bloodMoon = false;
     g.bloodMoonTimer = 0;
-    g.wolf.x = 280;
+    g.wolf.x = 300;
     g.wolf.y = GROUND_Y;
     g.wolf.vx = 0;
     g.wolf.vy = 0;
     g.wolf.facing = 1;
     g.wolf.state = "idle";
     g.wolf.chargeTime = 0;
-    g.lulu.x = 780;
+    g.lulu.x = 760;
     g.lulu.y = GROUND_Y;
     g.lulu.vx = 0;
     g.lulu.vy = 0;
@@ -724,7 +1082,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     g.lulu.groundedCount = 0;
     g.lulu.hurtTimer = 0;
     g.lulu.stunTimer = 0;
-    g.apex.x = 135;
+    g.apex.x = 175;
     g.apex.y = GROUND_Y;
     g.apex.vx = 0;
     g.apex.vy = 0;
@@ -734,13 +1092,32 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     g.apex.muzzleFlashTimer = 0;
     g.apex.recoilTimer = 0;
     g.apex.shootCooldown = 0;
+    g.fraudlund.x = 85;
+    g.fraudlund.y = GROUND_Y;
+    g.fraudlund.vx = 0;
+    g.fraudlund.vy = 0;
+    g.fraudlund.onGround = true;
+    g.fraudlund.throwCooldown = 0;
+    g.fraudlund.throwAnimTimer = 0;
+    g.dihadi.earned = 0;
+    g.dihadi.shifts = 0;
+    g.dihadi.task = "bricks";
+    g.dihadi.phase = "toSource";
+    g.dihadi.progress = 0;
+    g.dihadi.carryingBrick = false;
+    g.dihadi.bricksStacked = 0;
+    g.dihadi.motivation = 100;
     g.bullets = [];
+    g.waterBalloons = [];
     g.particles = [];
     g.floatingTexts = [];
     g.beltTrails = [];
     g.speech = {
       target: "wolf",
-      text: "GET OVER HERE LULU!",
+      text:
+        modeRef.current === "dihadi"
+          ? "NO ROBLOX! DO DIHADI!!"
+          : "GET OVER HERE LULU!",
       timer: 2.0,
     };
   }, []);
@@ -760,7 +1137,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         startCharge();
       }
       if ((e.code === "KeyW" || e.code === "ArrowUp") && !e.repeat) {
-        triggerWolfJump();
+        triggerHeroJump();
       }
       if (e.code === "KeyR" && !e.repeat) {
         triggerBloodMoon();
@@ -775,14 +1152,22 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         triggerApexHype();
       }
       if (e.code === "KeyF") {
-        triggerApexShoot();
+        triggerApexShoot(1);
+      }
+      if (e.code === "KeyB") {
+        triggerFraudlundThrow(false);
+      }
+      if (modeRef.current === "dihadi") {
+        if (e.code === "Digit1" && !e.repeat) assignDihadiTask("bricks");
+        if (e.code === "Digit2" && !e.repeat) assignDihadiTask("cement");
+        if (e.code === "Digit3" && !e.repeat) assignDihadiTask("rails");
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current[e.code] = false;
       if (e.code === "Space") {
-        releaseSwing();
+        releaseAttack();
       }
     };
 
@@ -793,13 +1178,15 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       window.removeEventListener("keyup", onKeyUp);
     };
   }, [
-    releaseSwing,
+    assignDihadiTask,
+    releaseAttack,
     startCharge,
     triggerApexHype,
     triggerApexShoot,
     triggerBloodMoon,
+    triggerFraudlundThrow,
+    triggerHeroJump,
     triggerTauntVoiceline,
-    triggerWolfJump,
   ]);
 
   useEffect(() => {
@@ -830,7 +1217,12 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           y,
           vx: Math.cos(ang) * mag,
           vy: Math.sin(ang) * mag - 90,
-          size: shape === "star" ? 6 + Math.random() * 6 : 3 + Math.random() * 5,
+          size:
+            shape === "star"
+              ? 6 + Math.random() * 6
+              : shape === "water"
+                ? 4 + Math.random() * 5
+                : 3 + Math.random() * 5,
           color: colors[Math.floor(Math.random() * colors.length)],
           alpha: 1,
           life: maxLife,
@@ -857,8 +1249,8 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         color,
         stroke: "#130a18",
         scale,
-        life: 0.9,
-        maxLife: 0.9,
+        life: 0.95,
+        maxLife: 0.95,
       });
     };
 
@@ -887,32 +1279,34 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       y: number,
       title: string,
       accent: string,
-      glow: string
+      glow: string,
+      isActiveHero = false
     ) => {
       ctx.save();
-      ctx.font = "900 18px system-ui, -apple-system, sans-serif";
-      const metrics = ctx.measureText(title);
-      const padX = 14;
+      ctx.font = "900 17px system-ui, -apple-system, sans-serif";
+      const label = isActiveHero ? `★ ${title}` : title;
+      const metrics = ctx.measureText(label);
+      const padX = 12;
       const boxW = metrics.width + padX * 2;
-      const boxH = 30;
+      const boxH = 29;
       const bx = x - boxW / 2;
       const by = y - boxH / 2;
 
       ctx.shadowColor = glow;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = isActiveHero ? 18 : 12;
       ctx.fillStyle = "rgba(12, 8, 18, 0.88)";
       drawRoundedRect(bx, by, boxW, boxH, 9);
       ctx.fill();
 
       ctx.shadowBlur = 0;
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = accent;
+      ctx.lineWidth = isActiveHero ? 3 : 2.2;
+      ctx.strokeStyle = isActiveHero ? "#fde047" : accent;
       ctx.stroke();
 
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#ffffff";
-      ctx.fillText(title, x, y + 0.5);
+      ctx.fillText(label, x, y + 0.5);
       ctx.restore();
     };
 
@@ -920,12 +1314,12 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       x: number,
       y: number,
       text: string,
-      speaker: "wolf" | "lulu" | "apex"
+      speaker: "wolf" | "lulu" | "apex" | "fraudlund"
     ) => {
       ctx.save();
       ctx.font = "800 14px system-ui, sans-serif";
       const textW = ctx.measureText(text).width;
-      const w = Math.min(320, textW + 24);
+      const w = Math.min(330, textW + 24);
       const h = 34;
       const bx = Math.max(16, Math.min(CANVAS_W - w - 16, x - w / 2));
       const by = Math.max(18, y - h);
@@ -935,13 +1329,17 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           ? "#1d0d13"
           : speaker === "apex"
             ? "#092117"
-            : "#faf5ff";
+            : speaker === "fraudlund"
+              ? "#082032"
+              : "#faf5ff";
       ctx.strokeStyle =
         speaker === "wolf"
           ? "#ff3b5c"
           : speaker === "apex"
             ? "#10b981"
-            : "#8b5cf6";
+            : speaker === "fraudlund"
+              ? "#38bdf8"
+              : "#8b5cf6";
       ctx.lineWidth = 2.5;
       drawRoundedRect(bx, by, w, h, 10);
       ctx.fill();
@@ -961,14 +1359,16 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           ? "#ffe4e9"
           : speaker === "apex"
             ? "#d1fae5"
-            : "#1f1235";
+            : speaker === "fraudlund"
+              ? "#e0f2fe"
+              : "#1f1235";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
       ctx.restore();
     };
 
-    const drawBackground = () => {
+    const drawArenaBackground = () => {
       const g = gameRef.current;
       const isBlood = g.bloodMoon;
 
@@ -1159,10 +1559,197 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.restore();
     };
 
+    // Draw Daytime Bihar Rail-Yard & Construction Site for Dihadi Mode
+    const drawBiharBackground = () => {
+      const g = gameRef.current;
+      const d = g.dihadi;
+
+      // Warm sunny Bihar sky
+      const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      sky.addColorStop(0, "#1d4ed8");
+      sky.addColorStop(0.55, "#60a5fa");
+      sky.addColorStop(1, "#fde68a");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Bright Sun
+      const sunGrad = ctx.createRadialGradient(930, 95, 12, 930, 95, 130);
+      sunGrad.addColorStop(0, "rgba(254, 240, 138, 1)");
+      sunGrad.addColorStop(0.35, "rgba(251, 191, 36, 0.55)");
+      sunGrad.addColorStop(1, "rgba(251, 191, 36, 0)");
+      ctx.fillStyle = sunGrad;
+      ctx.beginPath();
+      ctx.arc(930, 95, 130, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fluffy drifting clouds
+      const drawCloud = (cx: number, cy: number, s: number) => {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 24 * s, 0, Math.PI * 2);
+        ctx.arc(cx + 24 * s, cy - 6 * s, 28 * s, 0, Math.PI * 2);
+        ctx.arc(cx + 50 * s, cy + 2 * s, 22 * s, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      drawCloud(((g.time * 14) % (CANVAS_W + 180)) - 90, 92, 1.0);
+      drawCloud(((g.time * 9 + 420) % (CANVAS_W + 180)) - 90, 138, 0.85);
+
+      // Distant Bihar countryside trees & Patna railway bridge arch
+      ctx.fillStyle = "#4d7c0f";
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y - 12);
+      ctx.lineTo(0, 395);
+      for (let x = 0; x <= CANVAS_W; x += 60) {
+        ctx.quadraticCurveTo(x + 30, 355 + Math.sin(x) * 16, x + 60, 395);
+      }
+      ctx.lineTo(CANVAS_W, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Brick kiln chimney in the distance
+      ctx.fillStyle = "#9a3412";
+      ctx.beginPath();
+      ctx.moveTo(740, 395);
+      ctx.lineTo(754, 245);
+      ctx.lineTo(776, 245);
+      ctx.lineTo(790, 395);
+      ctx.closePath();
+      ctx.fill();
+      for (const puff of g.smokePuffs) {
+        ctx.fillStyle = `rgba(229, 231, 235, ${puff.alpha})`;
+        ctx.beginPath();
+        ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Patna / Bihar Rail-Yard Signboard
+      ctx.fillStyle = "#5c341d";
+      ctx.fillRect(68, GROUND_Y - 145, 10, 145);
+      ctx.fillRect(262, GROUND_Y - 145, 10, 145);
+      ctx.fillStyle = "#eab308";
+      drawRoundedRect(54, GROUND_Y - 165, 232, 62, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#1c1917";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.fillStyle = "#1c1917";
+      ctx.font = "900 17px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("PATNA • BIHAR", 170, GROUND_Y - 140);
+      ctx.font = "800 13px system-ui, sans-serif";
+      ctx.fillStyle = "#7c2d12";
+      ctx.fillText("DIHADI RAIL YARD", 170, GROUND_Y - 118);
+
+      // Daytime earthen ground & rails
+      const groundGrad = ctx.createLinearGradient(0, GROUND_Y - 16, 0, CANVAS_H);
+      groundGrad.addColorStop(0, "#b45309");
+      groundGrad.addColorStop(0.35, "#78350f");
+      groundGrad.addColorStop(1, "#451a03");
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(0, GROUND_Y - 16, CANVAS_W, CANVAS_H - (GROUND_Y - 16));
+
+      // Railway ties & rails (especially highlighted near Station 3)
+      for (let rx = -10; rx < CANVAS_W + 40; rx += 38) {
+        ctx.fillStyle = "#451a03";
+        ctx.fillRect(rx, GROUND_Y + 4, 22, 14);
+      }
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(0, GROUND_Y + 1, CANVAS_W, 5);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(0, GROUND_Y + 14, CANVAS_W, 5);
+
+      // Station 1: Red Brick Pile (x = 215)
+      const bx = DIHADI_STATIONS.bricksX;
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 5 - row; col++) {
+          ctx.fillStyle = (row + col) % 2 === 0 ? "#dc2626" : "#b91c1c";
+          ctx.fillRect(
+            bx - 52 + row * 10 + col * 21,
+            GROUND_Y - 14 - row * 12,
+            19,
+            10
+          );
+          ctx.strokeStyle = "#7f1d1d";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(
+            bx - 52 + row * 10 + col * 21,
+            GROUND_Y - 14 - row * 12,
+            19,
+            10
+          );
+        }
+      }
+      drawNameplate(
+        bx,
+        GROUND_Y - 78,
+        "[1] BRICKS (+₹150)",
+        d.task === "bricks" ? "#fde047" : "#ef4444",
+        "rgba(239, 68, 68, 0.55)"
+      );
+
+      // Brick Construction Wall (grows with bricksStacked!)
+      const wx = DIHADI_STATIONS.wallX;
+      const rowsBuilt = Math.min(8, 2 + d.bricksStacked);
+      for (let r = 0; r < rowsBuilt; r++) {
+        for (let c = 0; c < 4; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? "#b91c1c" : "#991b1b";
+          ctx.fillRect(wx - 42 + c * 21, GROUND_Y - 13 - r * 12, 20, 10);
+          ctx.fillStyle = "#d6d3d1";
+          ctx.fillRect(wx - 42 + c * 21, GROUND_Y - 3 - r * 12, 20, 2);
+        }
+      }
+
+      // Station 2: Cement Sacks & Mortar Mixing Tub (x = 575)
+      const cx = DIHADI_STATIONS.cementX;
+      ctx.fillStyle = "#d6d3d1";
+      drawRoundedRect(cx - 64, GROUND_Y - 36, 40, 32, 6);
+      ctx.fill();
+      ctx.fillStyle = "#57534e";
+      ctx.font = "900 9px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("CEMENT", cx - 44, GROUND_Y - 18);
+
+      // Mortar mixing tub
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, GROUND_Y - 26);
+      ctx.lineTo(cx + 62, GROUND_Y - 26);
+      ctx.lineTo(cx + 52, GROUND_Y);
+      ctx.lineTo(cx - 2, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(cx - 6, GROUND_Y - 24, 62, 6);
+      drawNameplate(
+        cx + 10,
+        GROUND_Y - 62,
+        "[2] CEMENT (+₹200)",
+        d.task === "cement" ? "#fde047" : "#38bdf8",
+        "rgba(56, 189, 248, 0.55)"
+      );
+
+      // Station 3: Track Sleeper & Hammer Zone (x = 895)
+      const rx = DIHADI_STATIONS.railsX;
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(rx - 36, GROUND_Y - 8, 72, 10);
+      ctx.fillStyle = "#78350f";
+      ctx.fillRect(rx + 28, GROUND_Y - 36, 6, 34);
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(rx + 20, GROUND_Y - 42, 22, 11);
+      drawNameplate(
+        rx,
+        GROUND_Y - 64,
+        "[3] FIX RAILS (+₹250)",
+        d.task === "rails" ? "#fde047" : "#10b981",
+        "rgba(16, 185, 129, 0.55)"
+      );
+    };
+
     const drawApex = () => {
       const g = gameRef.current;
       const a = g.apex;
       const isCheering = a.cheerTimer > 0 || a.hypeTimer > 0;
+      const isPlayer = heroRef.current === "apex";
 
       ctx.save();
       ctx.translate(a.x, a.y);
@@ -1398,7 +1985,175 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         a.y - 252 + Math.sin(g.time * 4 + 2) * 3,
         "Apex",
         a.hypeTimer > 0 ? "#34d399" : "#10b981",
-        a.hypeTimer > 0 ? "#10b981" : "rgba(16, 185, 129, 0.8)"
+        a.hypeTimer > 0 ? "#10b981" : "rgba(16, 185, 129, 0.8)",
+        isPlayer
+      );
+    };
+
+    // Draw Fraudlund (white skin, short stature, water balloons as weapon!)
+    const drawFraudlund = () => {
+      const g = gameRef.current;
+      const f = g.fraudlund;
+      const isPlayer = heroRef.current === "fraudlund";
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+
+      const shadowScale = Math.max(0.45, 1 - (GROUND_Y - f.y) / 200);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+      ctx.beginPath();
+      ctx.ellipse(
+        0,
+        GROUND_Y - f.y + 5,
+        28 * shadowScale,
+        8 * shadowScale,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      ctx.scale(f.facing, 1);
+      const walkSwing = Math.abs(f.vx) > 15 ? Math.sin(f.walkPhase) * 14 : 0;
+      const bob = Math.sin(g.time * 6) * 2;
+      const throwKick = f.throwAnimTimer > 0 ? -0.9 : 0;
+
+      // Short legs
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-7, -28);
+      ctx.lineTo(-9 - walkSwing, -4);
+      ctx.moveTo(7, -28);
+      ctx.lineTo(9 + walkSwing, -4);
+      ctx.stroke();
+
+      // Sneakers
+      ctx.fillStyle = "#e2e8f0";
+      ctx.beginPath();
+      ctx.ellipse(-9 - walkSwing, -2, 10, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(9 + walkSwing, -2, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(0, bob);
+
+      // Compact short sky-blue hoodie torso
+      ctx.fillStyle = "#0284c7";
+      drawRoundedRect(-21, -72, 42, 46, 10);
+      ctx.fill();
+      ctx.strokeStyle = "#bae6fd";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // White hoodie pocket
+      ctx.fillStyle = "#0369a1";
+      drawRoundedRect(-12, -46, 24, 15, 5);
+      ctx.fill();
+
+      // Back arm holding extra water balloon
+      ctx.save();
+      ctx.translate(-19, -62);
+      ctx.rotate(0.4 - walkSwing * 0.02);
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-4, 24);
+      ctx.stroke();
+      ctx.fillStyle = "#fff5ee"; // Pale/white skin hand
+      ctx.beginPath();
+      ctx.arc(-4, 26, 6, 0, Math.PI * 2);
+      ctx.fill();
+      // Extra balloon in back hand
+      ctx.fillStyle = "#f472b6";
+      ctx.beginPath();
+      ctx.ellipse(-6, 36, 7.5, 9, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Throwing arm holding ready water balloon!
+      ctx.save();
+      ctx.translate(19, -62);
+      ctx.rotate(-0.45 + throwKick - (f.charging ? 0.85 : 0));
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(14, 18);
+      ctx.stroke();
+      ctx.fillStyle = "#fff5ee"; // Pale/white skin hand
+      ctx.beginPath();
+      ctx.arc(16, 20, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Water balloon in throwing hand
+      const bColor = BALLOON_COLORS[f.balloonIndex % BALLOON_COLORS.length];
+      ctx.fillStyle = bColor;
+      ctx.beginPath();
+      ctx.ellipse(22, 16, 9, 11, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.68)";
+      ctx.beginPath();
+      ctx.arc(19, 12, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Round Head with White / Pale Skin
+      ctx.fillStyle = "#fff5ee";
+      ctx.beginPath();
+      ctx.arc(0, -90, 21, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#d6c3b6";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Tousled Blonde Hair
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.moveTo(-21, -96);
+      ctx.lineTo(-14, -116);
+      ctx.lineTo(-4, -106);
+      ctx.lineTo(5, -118);
+      ctx.lineTo(13, -106);
+      ctx.lineTo(22, -96);
+      ctx.quadraticCurveTo(0, -102, -21, -96);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cheeky eyes & smirk
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(-6, -91, 2.8, 0, Math.PI * 2);
+      ctx.arc(8, -91, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(2, -83, 6.5, 0.1 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+
+      ctx.restore();
+      ctx.restore();
+
+      if (f.charging) {
+        const pct = Math.min(1, f.chargeTime / 0.8);
+        ctx.fillStyle = "rgba(10, 6, 16, 0.85)";
+        drawRoundedRect(f.x - 38, f.y + 16, 76, 8, 4);
+        ctx.fill();
+        ctx.fillStyle = pct > 0.55 ? "#22d3ee" : "#38bdf8";
+        drawRoundedRect(f.x - 37, f.y + 17, 74 * pct, 6, 3);
+        ctx.fill();
+      }
+
+      drawNameplate(
+        f.x,
+        f.y - 138 + Math.sin(g.time * 4.5 + 3) * 3,
+        "Fraudlund",
+        "#38bdf8",
+        "rgba(56, 189, 248, 0.85)",
+        isPlayer
       );
     };
 
@@ -1406,6 +2161,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       const g = gameRef.current;
       const w = g.wolf;
       const isBlood = g.bloodMoon;
+      const isPlayer = heroRef.current === "wolf";
 
       ctx.save();
       ctx.translate(w.x, w.y);
@@ -1766,13 +2522,16 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         w.y - 246 + Math.sin(g.time * 3.5) * 3,
         "lulu's papa",
         isBlood ? "#ff2442" : "#ef4444",
-        isBlood ? "#ff1e3c" : "rgba(239, 68, 68, 0.8)"
+        isBlood ? "#ff1e3c" : "rgba(239, 68, 68, 0.8)",
+        isPlayer
       );
     };
 
     const drawLulu = () => {
       const g = gameRef.current;
       const l = g.lulu;
+      const isDihadi = modeRef.current === "dihadi";
+      const d = g.dihadi;
 
       ctx.save();
       ctx.translate(l.x, l.y);
@@ -1799,20 +2558,22 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       const runSwing = Math.abs(l.vx) > 20 ? Math.sin(l.walkPhase) * 18 : 0;
       const capeFlutter = Math.sin(g.time * 12) * 8 - l.vx * 0.08;
 
-      ctx.save();
-      ctx.fillStyle = "#14101f";
-      ctx.strokeStyle = "#eab308";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(-16, -92);
-      ctx.lineTo(16, -92);
-      ctx.quadraticCurveTo(24 + capeFlutter, -44, 34 + capeFlutter, -12);
-      ctx.lineTo(-34 + capeFlutter * 0.7, -10);
-      ctx.quadraticCurveTo(-24 + capeFlutter * 0.4, -44, -16, -92);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      if (!isDihadi) {
+        ctx.save();
+        ctx.fillStyle = "#14101f";
+        ctx.strokeStyle = "#eab308";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-16, -92);
+        ctx.lineTo(16, -92);
+        ctx.quadraticCurveTo(24 + capeFlutter, -44, 34 + capeFlutter, -12);
+        ctx.lineTo(-34 + capeFlutter * 0.7, -10);
+        ctx.quadraticCurveTo(-24 + capeFlutter * 0.4, -44, -16, -92);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
 
       ctx.strokeStyle = "#1f1930";
       ctx.lineWidth = 9;
@@ -1830,28 +2591,33 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.ellipse(10 + runSwing, -2, 10, 5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#1c162b";
+      ctx.fillStyle = isDihadi ? "#f97316" : "#1c162b"; // Safety vest in Dihadi Mode!
       drawRoundedRect(-17, -92, 34, 58, 9);
       ctx.fill();
-      ctx.strokeStyle = "#eab308";
+      ctx.strokeStyle = isDihadi ? "#fde047" : "#eab308";
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.fillStyle = "#8b7ec8";
-      ctx.beginPath();
-      ctx.moveTo(-10, -90);
-      ctx.lineTo(10, -90);
-      ctx.lineTo(7, -64);
-      ctx.lineTo(0, -58);
-      ctx.lineTo(-7, -64);
-      ctx.closePath();
-      ctx.fill();
+      if (isDihadi) {
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(-17, -70, 34, 6);
+      } else {
+        ctx.fillStyle = "#8b7ec8";
+        ctx.beginPath();
+        ctx.moveTo(-10, -90);
+        ctx.lineTo(10, -90);
+        ctx.lineTo(7, -64);
+        ctx.lineTo(0, -58);
+        ctx.lineTo(-7, -64);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       const armWave =
         l.hurtTimer > 0
           ? Math.sin(g.time * 40) * 1.1
           : Math.sin(g.time * 9) * 0.4;
-      ctx.strokeStyle = "#1c162b";
+      ctx.strokeStyle = isDihadi ? "#334155" : "#1c162b";
       ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.moveTo(-16, -82);
@@ -1859,6 +2625,38 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.moveTo(16, -82);
       ctx.lineTo(34, -64 - Math.cos(armWave) * 22);
       ctx.stroke();
+
+      // Dihadi props: carrying bricks, shovel, or hammer!
+      if (isDihadi && d.carryingBrick) {
+        for (let b = 0; b < 3; b++) {
+          ctx.fillStyle = b % 2 === 0 ? "#dc2626" : "#b91c1c";
+          ctx.fillRect(l.facing * 18 - 12, -88 - b * 11, 24, 9);
+        }
+      } else if (isDihadi && d.task === "rails" && d.phase === "working") {
+        ctx.save();
+        ctx.translate(l.facing * 24, -70);
+        ctx.rotate(Math.sin(d.hammerSwing) * 1.1);
+        ctx.fillStyle = "#78350f";
+        ctx.fillRect(-3, -38, 6, 40);
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(-11, -46, 22, 11);
+        ctx.restore();
+      } else if (isDihadi && d.task === "cement" && d.phase === "working") {
+        ctx.save();
+        ctx.translate(l.facing * 22, -62);
+        ctx.rotate(0.4 + Math.sin(g.time * 16) * 0.5);
+        ctx.fillStyle = "#78350f";
+        ctx.fillRect(-2, -16, 4, 38);
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillRect(-8, 22, 16, 12);
+        ctx.restore();
+      } else if (isDihadi && d.task === "slacking") {
+        // Sneaking phone to play Roblox!
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(l.facing * 20 - 6, -86, 12, 20);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillRect(l.facing * 20 - 4, -84, 8, 15);
+      }
 
       if (l.aiAction === "geass" && l.geassCharge > 0) {
         const gr = 32 + l.geassCharge * 58;
@@ -1911,7 +2709,21 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       ctx.stroke();
       ctx.restore();
 
-      if (l.hurtTimer > 0 || Math.abs(g.wolf.x - l.x) < 220) {
+      // Yellow construction hard-hat in Dihadi mode!
+      if (isDihadi) {
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(0, headY - 24, 34, Math.PI, 0);
+        ctx.fill();
+        ctx.strokeStyle = "#ca8a04";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#eab308";
+        drawRoundedRect(-40, headY - 27, 80, 9, 4);
+        ctx.fill();
+      }
+
+      if (l.hurtTimer > 0 || isDihadi || Math.abs(g.wolf.x - l.x) < 220) {
         const dropY = headY - 22 + ((g.time * 36) % 14);
         ctx.fillStyle = "#38bdf8";
         ctx.beginPath();
@@ -1937,16 +2749,48 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
 
       drawNameplate(
         l.x,
-        l.y - 196 + Math.sin(g.time * 4.2 + 1) * 3,
-        "Lulu",
+        l.y - (isDihadi ? 210 : 196) + Math.sin(g.time * 4.2 + 1) * 3,
+        isDihadi ? "Lulu (Dihadi)" : "Lulu",
         l.hurtTimer > 0 ? "#ff3b5c" : "#a855f7",
         l.hurtTimer > 0 ? "#ff2a4b" : "rgba(168, 85, 247, 0.85)"
       );
     };
 
+    const motivateDihadiOnHit = (sourceLabel: string) => {
+      const g = gameRef.current;
+      const d = g.dihadi;
+      const wasSlacking = d.task === "slacking";
+      if (wasSlacking) {
+        d.task = "bricks";
+        d.phase = "toSource";
+        d.progress = 0;
+      }
+      d.motivation = 100;
+      d.earned += wasSlacking ? 75 : 35;
+      d.shifts = Math.floor(d.earned / 500);
+      addFloatingText(
+        g.lulu.x,
+        g.lulu.y - 195,
+        wasSlacking
+          ? "NO ROBLOX! +₹75 BONUS"
+          : `${sourceLabel} +₹35 WORK BOOST!`,
+        "#fde047",
+        1.05
+      );
+      const lLine =
+        LULU_DIHADI_LINES[Math.floor(Math.random() * LULU_DIHADI_LINES.length)];
+      g.speech = { target: "lulu", text: lLine, timer: 1.8 };
+      speakVoiceline(lLine, "lulu");
+      playSound("coin");
+    };
+
     const applyLuluDignityDamage = (dmg: number) => {
       const g = gameRef.current;
       const l = g.lulu;
+      if (modeRef.current === "dihadi") {
+        l.dignity = Math.max(15, l.dignity - Math.round(dmg * 0.4));
+        return;
+      }
       l.dignity = Math.max(0, l.dignity - dmg);
       if (l.dignity <= 0) {
         l.groundedCount += 1;
@@ -1982,9 +2826,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       g.combo += 1;
       g.comboTimer = 2.6;
       if (g.combo > g.bestCombo) g.bestCombo = g.combo;
-      if (!g.bloodMoon) {
-        g.rage = Math.min(100, g.rage + 7);
-      }
+      if (!g.bloodMoon) g.rage = Math.min(100, g.rage + 7);
 
       const dir = b.vx >= 0 ? 1 : -1;
       l.vx = dir * 270;
@@ -2012,10 +2854,72 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       );
       addFloatingText(l.x, l.y - 165, `BANG! -${dmg}`, "#34d399", 1.0);
 
-      if (Math.random() < 0.55) {
+      if (modeRef.current === "dihadi") {
+        motivateDihadiOnHit("RIFLE MOTIVATION!");
+      } else if (Math.random() < 0.55) {
         const text =
           LULU_HIT_LINES[Math.floor(Math.random() * LULU_HIT_LINES.length)];
         g.speech = { target: "lulu", text, timer: 1.65 };
+        speakVoiceline(text, "lulu");
+      }
+
+      applyLuluDignityDamage(dmg);
+    };
+
+    const applyBalloonSplash = (wb: WaterBalloon, hitLulu: boolean) => {
+      const g = gameRef.current;
+      const l = g.lulu;
+      playSound("splash");
+      spawnParticles(
+        wb.x,
+        wb.y,
+        wb.mega ? 26 : 16,
+        [wb.color, "#38bdf8", "#bae6fd", "#ffffff"],
+        "water",
+        wb.mega ? 330 : 230
+      );
+
+      if (!hitLulu) return;
+
+      const dmg = Math.round(
+        (wb.mega ? 15 : 11) *
+          (g.bloodMoon ? 1.5 : 1) *
+          (g.apex.hypeTimer > 0 ? 1.3 : 1)
+      );
+      g.whoops += 1;
+      g.combo += 1;
+      g.comboTimer = 2.6;
+      if (g.combo > g.bestCombo) g.bestCombo = g.combo;
+      if (!g.bloodMoon) g.rage = Math.min(100, g.rage + 10);
+
+      const dir = wb.vx >= 0 ? 1 : -1;
+      l.vx = dir * (wb.mega ? 390 : 290);
+      l.vy = wb.mega ? -260 : -190;
+      l.onGround = false;
+      l.vRot = dir * 8;
+      l.hurtTimer = 0.35;
+      l.stunTimer = Math.max(l.stunTimer, wb.mega ? 0.55 : 0.32);
+      l.squashX = 1.32;
+      l.squashY = 0.72;
+      l.aiAction = "flee";
+      l.geassCharge = 0;
+
+      g.shakeTime = Math.max(g.shakeTime, 0.14);
+      g.shakeIntensity = Math.max(g.shakeIntensity, wb.mega ? 10 : 6);
+      addFloatingText(
+        l.x,
+        l.y - 165,
+        wb.mega ? `MEGA SPLASH! -${dmg}` : `SPLASH! -${dmg}`,
+        "#38bdf8",
+        wb.mega ? 1.25 : 1.05
+      );
+
+      if (modeRef.current === "dihadi") {
+        motivateDihadiOnHit("SPLASH WAKE-UP!");
+      } else if (Math.random() < 0.65) {
+        const text =
+          LULU_HIT_LINES[Math.floor(Math.random() * LULU_HIT_LINES.length)];
+        g.speech = { target: "lulu", text, timer: 1.75 };
         speakVoiceline(text, "lulu");
       }
 
@@ -2095,30 +2999,67 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         isMega || isCounter ? 1.35 : 1.05
       );
 
-      if (Math.random() < 0.85 || isMega || isCounter) {
+      if (modeRef.current === "dihadi") {
+        motivateDihadiOnHit("BELT MOTIVATION!");
+      } else if (Math.random() < 0.85 || isMega || isCounter) {
         if (Math.random() < 0.6) {
           const text = isCounter
             ? "SORRY PAPA!! MY GEASS!!"
             : LULU_HIT_LINES[Math.floor(Math.random() * LULU_HIT_LINES.length)];
-          g.speech = {
-            target: "lulu",
-            text,
-            timer: 1.85,
-          };
+          g.speech = { target: "lulu", text, timer: 1.85 };
           speakVoiceline(text, "lulu");
         } else {
           const text =
             WOLF_LINES[Math.floor(Math.random() * WOLF_LINES.length)];
-          g.speech = {
-            target: "wolf",
-            text,
-            timer: 1.85,
-          };
+          g.speech = { target: "wolf", text, timer: 1.85 };
           speakVoiceline(text, "wolf");
         }
       }
 
       applyLuluDignityDamage(dmg);
+    };
+
+    const updateActorPhysics = (
+      actor: {
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        facing: 1 | -1;
+        walkPhase: number;
+        onGround: boolean;
+      },
+      dt: number,
+      speed: number,
+      inputDir: number,
+      faceTargetX: number
+    ) => {
+      if (inputDir !== 0) {
+        actor.vx = inputDir * speed;
+        actor.facing = inputDir > 0 ? 1 : -1;
+        actor.walkPhase += dt * 13;
+        if (actor.onGround && Math.random() < dt * 12) {
+          spawnParticles(actor.x, actor.y, 1, ["#7c5e47", "#9a7659"], "dust", 70);
+        }
+      } else {
+        actor.vx *= Math.pow(0.001, dt);
+        if (Math.abs(actor.vx) < 8) actor.vx = 0;
+        actor.facing = faceTargetX >= actor.x ? 1 : -1;
+      }
+
+      actor.x += actor.vx * dt;
+      actor.x = Math.max(68, Math.min(CANVAS_W - 68, actor.x));
+
+      if (!actor.onGround) {
+        actor.vy += 1500 * dt;
+        actor.y += actor.vy * dt;
+        if (actor.y >= GROUND_Y) {
+          actor.y = GROUND_Y;
+          actor.vy = 0;
+          actor.onGround = true;
+          spawnParticles(actor.x, GROUND_Y, 6, ["#8c6b50", "#b08a6a"], "dust", 130);
+        }
+      }
     };
 
     const update = (dt: number) => {
@@ -2132,12 +3073,14 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
 
       const w = g.wolf;
       const l = g.lulu;
+      const a = g.apex;
+      const f = g.fraudlund;
+      const activeHero = heroRef.current;
+      const isDihadi = modeRef.current === "dihadi";
 
       if (g.bloodMoon) {
         g.bloodMoonTimer -= dt;
-        if (Math.random() < dt * 0.45) {
-          g.lightningAlpha = 0.42;
-        }
+        if (Math.random() < dt * 0.45) g.lightningAlpha = 0.42;
         if (g.bloodMoonTimer <= 0) {
           g.bloodMoon = false;
           g.bloodMoonTimer = 0;
@@ -2145,13 +3088,14 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       }
 
       g.trainX += dt * 42;
-      if (g.trainX > CANVAS_W + 260) {
-        g.trainX = -260;
-      }
+      if (g.trainX > CANVAS_W + 260) g.trainX = -260;
+
+      const smokeOriginX = isDihadi ? 765 : g.trainX + 70;
+      const smokeOriginY = isDihadi ? 240 : GROUND_Y - 88;
       if (Math.random() < dt * 7) {
         g.smokePuffs.push({
-          x: g.trainX + 70,
-          y: GROUND_Y - 88,
+          x: smokeOriginX,
+          y: smokeOriginY,
           r: 6 + Math.random() * 5,
           alpha: 0.45,
           vx: -18 - Math.random() * 14,
@@ -2172,23 +3116,18 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         if (g.comboTimer <= 0) g.combo = 0;
       }
 
+      // Active player movement input
       const moveLeft = keysRef.current["KeyA"] || keysRef.current["ArrowLeft"];
       const moveRight = keysRef.current["KeyD"] || keysRef.current["ArrowRight"];
-      const baseSpeed =
-        (g.bloodMoon ? 470 : 350) * (g.apex.hypeTimer > 0 ? 1.32 : 1);
-      const speedMult =
-        (w.state === "charging" ? 0.52 : 1) * (w.slowTimer > 0 ? 0.45 : 1);
-      const speed = baseSpeed * speedMult;
-
-      if (w.slowTimer > 0) w.slowTimer = Math.max(0, w.slowTimer - dt);
+      const activeActor =
+        activeHero === "wolf" ? w : activeHero === "apex" ? a : f;
 
       let inputDir = 0;
       if (moveLeft) inputDir -= 1;
       if (moveRight) inputDir += 1;
-
       if (inputDir === 0 && autoChaseRef.current) {
-        const dx = l.x - w.x;
-        if (Math.abs(dx) > 125) {
+        const dx = l.x - activeActor.x;
+        if (Math.abs(dx) > (activeHero === "wolf" ? 125 : 260)) {
           inputDir = dx > 0 ? 1 : -1;
         }
       } else if (
@@ -2196,41 +3135,31 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         pointerDownRef.current &&
         pointerXRef.current !== null
       ) {
-        const dx = pointerXRef.current - w.x;
-        if (Math.abs(dx) > 30) {
-          inputDir = dx > 0 ? 1 : -1;
-        }
+        const dx = pointerXRef.current - activeActor.x;
+        if (Math.abs(dx) > 30) inputDir = dx > 0 ? 1 : -1;
       }
 
-      if (inputDir !== 0) {
-        w.vx = inputDir * speed;
-        w.facing = inputDir > 0 ? 1 : -1;
-        w.walkPhase += dt * (g.bloodMoon ? 16 : 12);
-        if (w.onGround && Math.random() < dt * 14) {
-          spawnParticles(w.x, w.y, 1, ["#7c5e47", "#9a7659"], "dust", 70);
-        }
+      // Wolf movement (Player if wolf, else follow)
+      if (w.slowTimer > 0) w.slowTimer = Math.max(0, w.slowTimer - dt);
+      const wolfSpeed =
+        (g.bloodMoon ? 470 : 350) *
+        (a.hypeTimer > 0 ? 1.32 : 1) *
+        (w.state === "charging" ? 0.52 : 1) *
+        (w.slowTimer > 0 ? 0.45 : 1);
+
+      if (activeHero === "wolf") {
+        updateActorPhysics(w, dt, wolfSpeed, inputDir, l.x);
       } else {
-        w.vx *= Math.pow(0.001, dt);
-        if (Math.abs(w.vx) < 8) w.vx = 0;
-        if (w.state === "idle" || w.state === "charging") {
-          w.facing = l.x >= w.x ? 1 : -1;
-        }
+        const targetX = Math.max(
+          76,
+          Math.min(CANVAS_W - 76, activeActor.x - activeActor.facing * 135)
+        );
+        const dx = targetX - w.x;
+        const followDir = Math.abs(dx) > 20 ? Math.sign(dx) : 0;
+        updateActorPhysics(w, dt, 260, followDir, l.x);
       }
 
-      w.x += w.vx * dt;
-      w.x = Math.max(76, Math.min(CANVAS_W - 76, w.x));
-
-      if (!w.onGround) {
-        w.vy += 1550 * dt;
-        w.y += w.vy * dt;
-        if (w.y >= GROUND_Y) {
-          w.y = GROUND_Y;
-          w.vy = 0;
-          w.onGround = true;
-          spawnParticles(w.x, GROUND_Y, 8, ["#8c6b50", "#b08a6a"], "dust", 140);
-        }
-      }
-
+      // Werewolf belt state machine
       if (w.state === "charging") {
         w.chargeTime = Math.min(1.2, w.chargeTime + dt);
         if (w.chargeTime > 0.45 && Math.random() < dt * 16) {
@@ -2245,7 +3174,11 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         }
       } else if (w.state === "swinging") {
         w.swingProgress += dt / w.swingDuration;
-        if (!w.swingHitApplied && w.swingProgress >= 0.42 && w.swingProgress <= 0.85) {
+        if (
+          !w.swingHitApplied &&
+          w.swingProgress >= 0.42 &&
+          w.swingProgress <= 0.85
+        ) {
           const reach = 195 + (w.swingPower - 1) * 70 + (g.bloodMoon ? 38 : 0);
           const dx = (l.x - w.x) * w.facing;
           const dy = Math.abs(l.y - w.y);
@@ -2260,85 +3193,279 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         }
       } else if (w.state === "recover") {
         w.recoverTimer -= dt;
-        if (w.recoverTimer <= 0) {
-          w.state = "idle";
-        }
+        if (w.recoverTimer <= 0) w.state = "idle";
       }
 
+      // Apex movement & charging
+      if (a.cheerTimer > 0) a.cheerTimer = Math.max(0, a.cheerTimer - dt);
+      if (a.hypeTimer > 0) a.hypeTimer = Math.max(0, a.hypeTimer - dt);
+      if (a.muzzleFlashTimer > 0)
+        a.muzzleFlashTimer = Math.max(0, a.muzzleFlashTimer - dt);
+      if (a.recoilTimer > 0) a.recoilTimer = Math.max(0, a.recoilTimer - dt);
+      if (a.shootCooldown > 0)
+        a.shootCooldown = Math.max(0, a.shootCooldown - dt);
+      if (a.charging) a.chargeTime = Math.min(1.0, a.chargeTime + dt);
+
+      if (activeHero === "apex") {
+        updateActorPhysics(
+          a,
+          dt,
+          360 * (a.hypeTimer > 0 ? 1.25 : 1),
+          inputDir,
+          l.x
+        );
+      } else {
+        const targetApexX = Math.max(
+          68,
+          Math.min(CANVAS_W - 68, activeActor.x - activeActor.facing * 145)
+        );
+        const apexDx = targetApexX - a.x;
+        const followDir = Math.abs(apexDx) > 20 ? Math.sign(apexDx) : 0;
+        updateActorPhysics(a, dt, 250, followDir, l.x);
+      }
+
+      // Fraudlund movement & charging
+      if (f.throwCooldown > 0)
+        f.throwCooldown = Math.max(0, f.throwCooldown - dt);
+      if (f.throwAnimTimer > 0)
+        f.throwAnimTimer = Math.max(0, f.throwAnimTimer - dt);
+      if (f.charging) f.chargeTime = Math.min(0.9, f.chargeTime + dt);
+
+      if (activeHero === "fraudlund") {
+        updateActorPhysics(
+          f,
+          dt,
+          410 * (a.hypeTimer > 0 ? 1.25 : 1),
+          inputDir,
+          l.x
+        );
+      } else {
+        const targetFX = Math.max(
+          68,
+          Math.min(CANVAS_W - 68, activeActor.x - activeActor.facing * 235)
+        );
+        const fDx = targetFX - f.x;
+        const followDir = Math.abs(fDx) > 20 ? Math.sign(fDx) : 0;
+        updateActorPhysics(f, dt, 270, followDir, l.x);
+      }
+
+      // Lulu AI & Physics (Arena vs Dihadi Mode)
       if (l.hurtTimer > 0) l.hurtTimer = Math.max(0, l.hurtTimer - dt);
       if (l.stunTimer > 0) l.stunTimer = Math.max(0, l.stunTimer - dt);
-
       l.squashX += (1 - l.squashX) * Math.min(1, dt * 14);
       l.squashY += (1 - l.squashY) * Math.min(1, dt * 14);
 
       if (l.stunTimer <= 0 && l.onGround) {
-        l.aiTimer -= dt;
-        const distToWolf = l.x - w.x;
-        const absDist = Math.abs(distToWolf);
+        if (isDihadi) {
+          // Interactive Bihar Dihadi Labor Loop!
+          const d = g.dihadi;
+          d.motivation = Math.max(0, d.motivation - dt * 5.2);
+          d.slackTimer -= dt;
+          if (d.task !== "slacking" && (d.motivation <= 5 || d.slackTimer <= 0)) {
+            d.task = "slacking";
+            d.slackTimer = 8.5 + Math.random() * 4;
+            g.speech = {
+              target: "lulu",
+              text: "HEH... ONE QUICK ROBLOX MATCH!",
+              timer: 2.0,
+            };
+          }
 
-        if (l.aiTimer <= 0) {
-          const roll = Math.random();
-          if (absDist < 240 && roll < 0.4) {
-            const cornered = l.x < 170 || l.x > CANVAS_W - 170;
-            if (cornered) {
-              l.vy = -520;
-              l.onGround = false;
-              l.vx = l.x < CANVAS_W / 2 ? 360 : -360;
-              l.aiAction = "dash";
-              l.aiTimer = 0.75;
-              playSound("boing");
+          const speedBoost = 1 + (d.motivation / 100) * 0.7;
+          const moveToward = (tx: number) => {
+            const dx = tx - l.x;
+            if (Math.abs(dx) > 12) {
+              l.vx = Math.sign(dx) * 185 * speedBoost;
+              l.facing = dx >= 0 ? 1 : -1;
+              l.walkPhase += dt * 14;
+              return false;
+            }
+            l.vx = 0;
+            return true;
+          };
+
+          if (d.task === "slacking") {
+            l.vx *= Math.pow(0.01, dt);
+          } else if (d.task === "bricks") {
+            if (d.phase === "toSource") {
+              if (moveToward(DIHADI_STATIONS.bricksX)) {
+                d.phase = "toWall";
+                d.carryingBrick = true;
+                addFloatingText(l.x, l.y - 165, "PICKED BRICKS!", "#fb923c", 0.9);
+              }
+            } else {
+              if (moveToward(DIHADI_STATIONS.wallX)) {
+                d.carryingBrick = false;
+                d.bricksStacked += 1;
+                d.earned += 150;
+                const newShift = Math.floor(d.earned / 500);
+                if (newShift > d.shifts) {
+                  d.shifts = newShift;
+                  g.roundBannerTimer = 2.2;
+                  g.roundBannerText = `BIHAR SHIFT #${d.shifts} PAID! (₹${d.earned})`;
+                  spawnParticles(
+                    l.x,
+                    l.y - 110,
+                    32,
+                    ["#fde047", "#10b981", "#f59e0b", "#ffffff"],
+                    "star",
+                    400
+                  );
+                }
+                addFloatingText(l.x, l.y - 165, "+₹150 DIHADI!", "#fde047", 1.1);
+                playSound("coin");
+                d.phase = "toSource";
+              }
+            }
+          } else if (d.task === "cement") {
+            if (d.phase === "toSource") {
+              if (moveToward(DIHADI_STATIONS.cementX + 18)) {
+                d.phase = "working";
+                d.progress = 0;
+              }
+            } else {
+              l.vx = 0;
+              d.progress += dt * 0.55 * speedBoost;
+              if (Math.random() < dt * 7) {
+                spawnParticles(
+                  DIHADI_STATIONS.cementX + 20,
+                  GROUND_Y - 22,
+                  2,
+                  ["#94a3b8", "#cbd5e1"],
+                  "dust",
+                  90
+                );
+              }
+              if (d.progress >= 1) {
+                d.progress = 0;
+                d.earned += 200;
+                const newShift = Math.floor(d.earned / 500);
+                if (newShift > d.shifts) {
+                  d.shifts = newShift;
+                  g.roundBannerTimer = 2.2;
+                  g.roundBannerText = `BIHAR SHIFT #${d.shifts} PAID! (₹${d.earned})`;
+                }
+                addFloatingText(l.x, l.y - 165, "+₹200 CEMENT!", "#38bdf8", 1.1);
+                playSound("coin");
+                d.phase = "toSource";
+              }
+            }
+          } else if (d.task === "rails") {
+            if (d.phase === "toSource") {
+              if (moveToward(DIHADI_STATIONS.railsX)) {
+                d.phase = "working";
+                d.progress = 0;
+                d.hammerSwing = 0;
+              }
+            } else {
+              l.vx = 0;
+              const prevSin = Math.sin(d.hammerSwing);
+              d.hammerSwing += dt * 11 * speedBoost;
+              if (prevSin <= 0 && Math.sin(d.hammerSwing) > 0) {
+                playSound("clang");
+                spawnParticles(
+                  DIHADI_STATIONS.railsX + l.facing * 20,
+                  GROUND_Y - 4,
+                  5,
+                  ["#fde047", "#fb923c"],
+                  "spark",
+                  160
+                );
+              }
+              d.progress += dt * 0.5 * speedBoost;
+              if (d.progress >= 1) {
+                d.progress = 0;
+                d.earned += 250;
+                const newShift = Math.floor(d.earned / 500);
+                if (newShift > d.shifts) {
+                  d.shifts = newShift;
+                  g.roundBannerTimer = 2.2;
+                  g.roundBannerText = `BIHAR SHIFT #${d.shifts} PAID! (₹${d.earned})`;
+                }
+                addFloatingText(l.x, l.y - 165, "+₹250 RAILS!", "#34d399", 1.15);
+                playSound("coin");
+                d.phase = "toSource";
+              }
+            }
+          }
+          l.rotation *= Math.pow(0.0005, dt);
+        } else {
+          // Arena flee / taunt / Geass AI
+          l.aiTimer -= dt;
+          const distToActive = l.x - activeActor.x;
+          const absDist = Math.abs(distToActive);
+
+          if (l.aiTimer <= 0) {
+            const roll = Math.random();
+            if (absDist < 240 && roll < 0.4) {
+              const cornered = l.x < 170 || l.x > CANVAS_W - 170;
+              if (cornered) {
+                l.vy = -520;
+                l.onGround = false;
+                l.vx = l.x < CANVAS_W / 2 ? 360 : -360;
+                l.aiAction = "dash";
+                l.aiTimer = 0.75;
+                playSound("boing");
+              } else {
+                l.aiAction = "flee";
+                l.aiTimer = 0.9;
+              }
+            } else if (absDist > 210 && roll < 0.34) {
+              l.aiAction = "geass";
+              l.geassCharge = 0;
+              l.aiTimer = 1.35;
+              g.speech = {
+                target: "lulu",
+                text: "I, LELOUCH COMMAND YOU: FREEZE!",
+                timer: 1.4,
+              };
+              playSound("geass");
+            } else if (absDist > 280 && roll < 0.6) {
+              l.aiAction = "taunt";
+              l.aiTimer = 1.0;
+              g.speech = {
+                target: "lulu",
+                text: LULU_TAUNT_LINES[
+                  Math.floor(Math.random() * LULU_TAUNT_LINES.length)
+                ],
+                timer: 1.3,
+              };
             } else {
               l.aiAction = "flee";
-              l.aiTimer = 0.9;
+              l.aiTimer = 0.8 + Math.random() * 0.6;
             }
-          } else if (absDist > 210 && roll < 0.34) {
-            l.aiAction = "geass";
-            l.geassCharge = 0;
-            l.aiTimer = 1.35;
-            g.speech = {
-              target: "lulu",
-              text: "I, LELOUCH COMMAND YOU: FREEZE!",
-              timer: 1.4,
-            };
-            playSound("geass");
-          } else if (absDist > 280 && roll < 0.6) {
-            l.aiAction = "taunt";
-            l.aiTimer = 1.0;
-            g.speech = {
-              target: "lulu",
-              text: LULU_TAUNT_LINES[Math.floor(Math.random() * LULU_TAUNT_LINES.length)],
-              timer: 1.3,
-            };
-          } else {
-            l.aiAction = "flee";
-            l.aiTimer = 0.8 + Math.random() * 0.6;
           }
-        }
 
-        if (l.aiAction === "flee") {
-          const fleeDir = distToWolf >= 0 ? 1 : -1;
-          const desiredVx = absDist < 340 ? fleeDir * 235 : 0;
-          l.vx += (desiredVx - l.vx) * Math.min(1, dt * 7);
-          l.facing = fleeDir;
-        } else if (l.aiAction === "taunt") {
-          l.vx *= Math.pow(0.01, dt);
-          l.facing = distToWolf >= 0 ? -1 : 1;
-        } else if (l.aiAction === "geass") {
-          l.vx *= Math.pow(0.01, dt);
-          l.geassCharge += dt * 0.85;
-          if (l.geassCharge >= 1) {
-            l.geassCharge = 0;
-            l.aiAction = "flee";
-            w.slowTimer = 1.1;
-            addFloatingText(w.x, w.y - 210, "GEASS SLOW!", "#d946ef", 1.1);
-            spawnParticles(w.x, w.y - 140, 14, ["#d946ef", "#a855f7"], "spark", 190);
+          if (l.aiAction === "flee") {
+            const fleeDir = distToActive >= 0 ? 1 : -1;
+            const desiredVx = absDist < 340 ? fleeDir * 235 : 0;
+            l.vx += (desiredVx - l.vx) * Math.min(1, dt * 7);
+            l.facing = fleeDir;
+          } else if (l.aiAction === "taunt") {
+            l.vx *= Math.pow(0.01, dt);
+            l.facing = distToActive >= 0 ? -1 : 1;
+          } else if (l.aiAction === "geass") {
+            l.vx *= Math.pow(0.01, dt);
+            l.geassCharge += dt * 0.85;
+            if (l.geassCharge >= 1) {
+              l.geassCharge = 0;
+              l.aiAction = "flee";
+              w.slowTimer = 1.1;
+              addFloatingText(w.x, w.y - 210, "GEASS SLOW!", "#d946ef", 1.1);
+              spawnParticles(
+                w.x,
+                w.y - 140,
+                14,
+                ["#d946ef", "#a855f7"],
+                "spark",
+                190
+              );
+            }
           }
-        }
 
-        if (Math.abs(l.vx) > 20) {
-          l.walkPhase += dt * 15;
+          if (Math.abs(l.vx) > 20) l.walkPhase += dt * 15;
+          l.rotation *= Math.pow(0.0005, dt);
         }
-        l.rotation *= Math.pow(0.0005, dt);
       } else {
         l.vx *= Math.pow(0.18, dt);
         l.rotation += l.vRot * dt;
@@ -2389,15 +3516,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         }
       }
 
-      const a = g.apex;
-      if (a.cheerTimer > 0) a.cheerTimer = Math.max(0, a.cheerTimer - dt);
-      if (a.hypeTimer > 0) a.hypeTimer = Math.max(0, a.hypeTimer - dt);
-      if (a.muzzleFlashTimer > 0)
-        a.muzzleFlashTimer = Math.max(0, a.muzzleFlashTimer - dt);
-      if (a.recoilTimer > 0) a.recoilTimer = Math.max(0, a.recoilTimer - dt);
-      if (a.shootCooldown > 0)
-        a.shootCooldown = Math.max(0, a.shootCooldown - dt);
-
+      // Update Apex Bullets
       for (let i = g.bullets.length - 1; i >= 0; i--) {
         const b = g.bullets[i];
         b.prevX = b.x;
@@ -2424,30 +3543,33 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         }
       }
 
-      const targetApexX = Math.max(
-        68,
-        Math.min(CANVAS_W - 68, w.x - w.facing * 145)
-      );
-      const apexDx = targetApexX - a.x;
-      if (Math.abs(apexDx) > 18) {
-        a.vx = Math.sign(apexDx) * Math.min(250, Math.abs(apexDx) * 2.8);
-        a.facing = apexDx >= 0 ? 1 : -1;
-        a.walkPhase += dt * 11;
-      } else {
-        a.vx *= Math.pow(0.01, dt);
-        a.facing = l.x >= a.x ? 1 : -1;
-      }
-      a.x += a.vx * dt;
-      if (!a.onGround) {
-        a.vy += 1450 * dt;
-        a.y += a.vy * dt;
-        if (a.y >= GROUND_Y) {
-          a.y = GROUND_Y;
-          a.vy = 0;
-          a.onGround = true;
+      // Update Fraudlund Water Balloons (parabolic arc!)
+      for (let i = g.waterBalloons.length - 1; i >= 0; i--) {
+        const wb = g.waterBalloons[i];
+        wb.x += wb.vx * dt;
+        wb.y += wb.vy * dt;
+        wb.vy += 980 * dt;
+        wb.life -= dt;
+
+        const hitX = Math.abs(wb.x - l.x) < 44;
+        const hitY = wb.y >= l.y - 170 && wb.y <= l.y;
+        if (hitX && hitY) {
+          applyBalloonSplash(wb, true);
+          g.waterBalloons.splice(i, 1);
+          continue;
+        }
+        if (wb.y >= GROUND_Y) {
+          wb.y = GROUND_Y;
+          applyBalloonSplash(wb, false);
+          g.waterBalloons.splice(i, 1);
+          continue;
+        }
+        if (wb.life <= 0 || wb.x < -40 || wb.x > CANVAS_W + 40) {
+          g.waterBalloons.splice(i, 1);
         }
       }
 
+      // Update Particles
       for (let i = g.particles.length - 1; i >= 0; i--) {
         const p = g.particles[i];
         p.life -= dt;
@@ -2494,7 +3616,11 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         ctx.translate(sx, sy);
       }
 
-      drawBackground();
+      if (modeRef.current === "dihadi") {
+        drawBiharBackground();
+      } else {
+        drawArenaBackground();
+      }
 
       for (const tr of g.beltTrails) {
         ctx.save();
@@ -2510,7 +3636,8 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         ctx.restore();
       }
 
-      const inRange = Math.abs(g.lulu.x - g.wolf.x) <= (g.bloodMoon ? 235 : 195);
+      const inRange =
+        Math.abs(g.lulu.x - g.wolf.x) <= (g.bloodMoon ? 235 : 195);
       if (inRange) {
         ctx.save();
         ctx.strokeStyle = g.bloodMoon
@@ -2524,10 +3651,13 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         ctx.restore();
       }
 
+      // Draw Fraudlund behind or alongside, then Apex, Lulu, and active hero on top!
+      drawFraudlund();
       drawApex();
       drawLulu();
       drawWerewolf();
 
+      // Draw Apex bullets
       for (const b of g.bullets) {
         ctx.save();
         ctx.strokeStyle = "#fde047";
@@ -2539,10 +3669,27 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         ctx.moveTo(b.prevX - b.vx * 0.018, b.prevY - b.vy * 0.018);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw Fraudlund water balloons
+      for (const wb of g.waterBalloons) {
+        ctx.save();
+        ctx.translate(wb.x, wb.y);
+        ctx.rotate(Math.atan2(wb.vy, wb.vx) * 0.25);
+        ctx.fillStyle = wb.color;
+        ctx.shadowColor = wb.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, wb.radius, wb.radius * 1.18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+        ctx.beginPath();
+        ctx.arc(-wb.radius * 0.3, -wb.radius * 0.35, wb.radius * 0.28, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -2559,7 +3706,10 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
             const a = (j * Math.PI * 2) / 5 - Math.PI / 2;
             const b = a + Math.PI / 5;
             ctx.lineTo(Math.cos(a) * p.size, Math.sin(a) * p.size);
-            ctx.lineTo(Math.cos(b) * (p.size * 0.45), Math.sin(b) * (p.size * 0.45));
+            ctx.lineTo(
+              Math.cos(b) * (p.size * 0.45),
+              Math.sin(b) * (p.size * 0.45)
+            );
           }
           ctx.closePath();
           ctx.fill();
@@ -2586,20 +3736,24 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
       }
 
       if (g.speech) {
-        const speaker = g.speech.target;
+        const sp = g.speech.target;
         const bx =
-          speaker === "wolf"
+          sp === "wolf"
             ? g.wolf.x
-            : speaker === "apex"
+            : sp === "apex"
               ? g.apex.x
-              : g.lulu.x;
+              : sp === "fraudlund"
+                ? g.fraudlund.x
+                : g.lulu.x;
         const by =
-          speaker === "wolf"
+          sp === "wolf"
             ? g.wolf.y - 270
-            : speaker === "apex"
+            : sp === "apex"
               ? g.apex.y - 270
-              : g.lulu.y - 220;
-        drawSpeechBubble(bx, by, g.speech.text, speaker);
+              : sp === "fraudlund"
+                ? g.fraudlund.y - 165
+                : g.lulu.y - 220;
+        drawSpeechBubble(bx, by, g.speech.text, sp);
       }
 
       if (g.flashAlpha > 0) {
@@ -2618,12 +3772,12 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         const a = Math.min(1, g.roundBannerTimer * 1.4);
         ctx.globalAlpha = a;
         ctx.fillStyle = "rgba(15, 6, 22, 0.86)";
-        drawRoundedRect(CANVAS_W / 2 - 260, 72, 520, 64, 14);
+        drawRoundedRect(CANVAS_W / 2 - 280, 72, 560, 64, 14);
         ctx.fill();
         ctx.strokeStyle = "#fde047";
         ctx.lineWidth = 3;
         ctx.stroke();
-        ctx.font = "900 32px Impact, system-ui, sans-serif";
+        ctx.font = "900 30px Impact, system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#fde047";
@@ -2647,6 +3801,12 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         const g = gameRef.current;
         const inRange =
           Math.abs(g.lulu.x - g.wolf.x) <= (g.bloodMoon ? 235 : 195);
+        const activeCharge =
+          heroRef.current === "wolf"
+            ? g.wolf.chargeTime / 1.0
+            : heroRef.current === "apex"
+              ? g.apex.chargeTime / 0.6
+              : g.fraudlund.chargeTime / 0.6;
         setStats({
           whoops: g.whoops,
           combo: g.combo,
@@ -2659,10 +3819,13 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           bloodMoonTimer: Math.ceil(g.bloodMoonTimer),
           hypeActive: g.apex.hypeTimer > 0,
           hypeTimer: Math.ceil(g.apex.hypeTimer),
-          chargePercent: Math.round(
-            Math.min(100, (g.wolf.chargeTime / 1.0) * 100)
-          ),
+          chargePercent: Math.round(Math.min(100, activeCharge * 100)),
           inRange,
+          dihadiEarned: g.dihadi.earned,
+          dihadiShifts: g.dihadi.shifts,
+          dihadiTask: g.dihadi.task,
+          motivation: Math.round(g.dihadi.motivation),
+          bricksStacked: g.dihadi.bricksStacked,
         });
       }
 
@@ -2678,38 +3841,69 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     return () => window.cancelAnimationFrame(animId);
   }, [playSound, speakVoiceline]);
 
-  const getCanvasX = (clientX: number) => {
+  const getCanvasCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
-    if (!canvas) return CANVAS_W / 2;
+    if (!canvas) return { x: CANVAS_W / 2, y: CANVAS_H / 2 };
     const rect = canvas.getBoundingClientRect();
-    return ((clientX - rect.left) / rect.width) * CANVAS_W;
+    return {
+      x: ((clientX - rect.left) / rect.width) * CANVAS_W,
+      y: ((clientY - rect.top) / rect.height) * CANVAS_H,
+    };
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    const x = getCanvasX(e.clientX);
-    const a = gameRef.current.apex;
-    if (Math.abs(x - a.x) < 55) {
-      triggerApexShoot();
+    const { x, y } = getCanvasCoords(e.clientX, e.clientY);
+    const g = gameRef.current;
+
+    // In Dihadi Mode, clicking a Bihar work station assigns Lulu directly!
+    if (modeRef.current === "dihadi" && y > GROUND_Y - 105) {
+      if (Math.abs(x - DIHADI_STATIONS.bricksX) < 62) {
+        assignDihadiTask("bricks");
+        return;
+      }
+      if (Math.abs(x - DIHADI_STATIONS.cementX) < 68) {
+        assignDihadiTask("cement");
+        return;
+      }
+      if (Math.abs(x - DIHADI_STATIONS.railsX) < 68) {
+        assignDihadiTask("rails");
+        return;
+      }
+    }
+
+    // Clicking an ally triggers their assist attack!
+    if (heroRef.current !== "apex" && Math.abs(x - g.apex.x) < 46) {
+      triggerApexShoot(1);
       return;
     }
+    if (heroRef.current !== "fraudlund" && Math.abs(x - g.fraudlund.x) < 42) {
+      triggerFraudlundThrow(false);
+      return;
+    }
+
     pointerDownRef.current = true;
     pointerXRef.current = x;
-    const w = gameRef.current.wolf;
-    w.facing = x >= w.x ? 1 : -1;
+    const active =
+      heroRef.current === "wolf"
+        ? g.wolf
+        : heroRef.current === "apex"
+          ? g.apex
+          : g.fraudlund;
+    active.facing = x >= active.x ? 1 : -1;
     startCharge();
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!pointerDownRef.current) return;
-    pointerXRef.current = getCanvasX(e.clientX);
+    pointerXRef.current = getCanvasCoords(e.clientX, e.clientY).x;
   };
 
   const handleCanvasPointerUp = () => {
     if (pointerDownRef.current) {
       pointerDownRef.current = false;
       pointerXRef.current = null;
-      releaseSwing();
+      releaseAttack();
     }
   };
 
@@ -2722,13 +3916,30 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
     Math.min(100, Math.round((stats.dignity / stats.maxDignity) * 100))
   );
 
+  const primaryActionLabel =
+    hero === "wolf"
+      ? stats.chargePercent > 15
+        ? `CHARGING BELT ${stats.chargePercent}%`
+        : "BELT WHOOP! (Hold = Mega)"
+      : hero === "apex"
+        ? stats.chargePercent > 20
+          ? `CHARGING BURST ${stats.chargePercent}%`
+          : "FIRE RIFLE! (Hold = Burst)"
+        : stats.chargePercent > 20
+          ? `CHARGING BALLOONS ${stats.chargePercent}%`
+          : "THROW BALLOON! (Hold = 3x)";
+
   return (
     <main
       style={{
+        position: "relative",
         minHeight: "100vh",
-        background: stats.bloodMoon
-          ? "radial-gradient(circle at top, #360812 0%, #0d0509 70%)"
-          : "radial-gradient(circle at top, #18132b 0%, #09060d 72%)",
+        background:
+          mode === "dihadi"
+            ? "radial-gradient(circle at top, #42240d 0%, #120905 72%)"
+            : stats.bloodMoon
+              ? "radial-gradient(circle at top, #360812 0%, #0d0509 70%)"
+              : "radial-gradient(circle at top, #18132b 0%, #09060d 72%)",
         padding: "18px 16px 28px",
         display: "flex",
         flexDirection: "column",
@@ -2737,6 +3948,19 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
         transition: "background 0.4s ease",
       }}
     >
+      {/* Smooth Entry Curtain */}
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "#07050c",
+          opacity: fadeOpacity,
+          transition: "opacity 0.45s ease",
+          pointerEvents: "none",
+          zIndex: 40,
+        }}
+      />
+
       <header
         style={{
           width: "100%",
@@ -2746,10 +3970,13 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           alignItems: "center",
           justifyContent: "space-between",
           gap: "12px",
-          background: "rgba(18, 12, 26, 0.85)",
-          border: stats.bloodMoon
-            ? "1.5px solid rgba(255, 42, 75, 0.65)"
-            : "1.5px solid rgba(168, 85, 247, 0.35)",
+          background: "rgba(18, 12, 26, 0.88)",
+          border:
+            mode === "dihadi"
+              ? "1.5px solid rgba(245, 158, 11, 0.65)"
+              : stats.bloodMoon
+                ? "1.5px solid rgba(255, 42, 75, 0.65)"
+                : "1.5px solid rgba(168, 85, 247, 0.35)",
           borderRadius: "14px",
           padding: "12px 18px",
           boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
@@ -2762,26 +3989,34 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
               fontWeight: 800,
               letterSpacing: "0.14em",
               textTransform: "uppercase",
-              color: stats.bloodMoon ? "#ff4d6d" : "#f59e0b",
+              color:
+                mode === "dihadi"
+                  ? "#fbbf24"
+                  : stats.bloodMoon
+                    ? "#ff4d6d"
+                    : "#f59e0b",
             }}
           >
-            DEAD RAILS 2D EDITION{" "}
-            {stats.bloodMoon
-              ? `• BLOOD MOON (${stats.bloodMoonTimer}s)`
-              : "• FULL MOON"}
+            {mode === "dihadi"
+              ? `DIHADI MODE • PATNA, BIHAR • PLAYING AS ${HERO_DISPLAY[hero].toUpperCase()}`
+              : `DEAD RAILS 2D • PLAYING AS ${HERO_DISPLAY[hero].toUpperCase()} ${
+                  stats.bloodMoon
+                    ? `• BLOOD MOON (${stats.bloodMoonTimer}s)`
+                    : "• FULL MOON"
+                }`}
           </div>
           <h1
             style={{
-              fontSize: "22px",
+              fontSize: "21px",
               fontWeight: 900,
               color: "#fff7ed",
               marginTop: "2px",
             }}
           >
-            <span style={{ color: "#ef4444" }}>lulu&apos;s papa</span>{" "}
-            <span style={{ color: "#9ca3af", fontSize: "16px" }}>&amp;</span>{" "}
-            <span style={{ color: "#34d399" }}>Apex</span>{" "}
-            <span style={{ color: "#9ca3af", fontSize: "16px" }}>vs</span>{" "}
+            <span style={{ color: "#ef4444" }}>lulu&apos;s papa</span>,{" "}
+            <span style={{ color: "#34d399" }}>Apex</span> &amp;{" "}
+            <span style={{ color: "#38bdf8" }}>Fraudlund</span>{" "}
+            <span style={{ color: "#9ca3af", fontSize: "15px" }}>vs</span>{" "}
             <span style={{ color: "#c084fc" }}>Lulu</span>
           </h1>
         </div>
@@ -2794,67 +4029,136 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
             gap: "10px",
           }}
         >
-          <div style={statCardStyle}>
-            <span style={statLabelStyle}>WHOOPS</span>
-            <span style={{ ...statValStyle, color: "#fde047" }}>
-              {stats.whoops}
-            </span>
-          </div>
-          <div style={statCardStyle}>
-            <span style={statLabelStyle}>COMBO</span>
-            <span
-              style={{
-                ...statValStyle,
-                color: stats.combo >= 5 ? "#ff3b5c" : "#fb923c",
-              }}
-            >
-              x{stats.combo}
-            </span>
-          </div>
-          <div style={statCardStyle}>
-            <span style={statLabelStyle}>GROUNDED</span>
-            <span style={{ ...statValStyle, color: "#c084fc" }}>
-              {stats.groundedCount}
-            </span>
-          </div>
-
-          <div style={{ minWidth: "175px" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "11px",
-                fontWeight: 800,
-                marginBottom: "4px",
-                color: "#e9d5ff",
-              }}
-            >
-              <span>LULU&apos;S DIGNITY</span>
-              <span>{dignityPct}%</span>
-            </div>
-            <div
-              style={{
-                width: "100%",
-                height: "12px",
-                background: "#1b1228",
-                borderRadius: "999px",
-                overflow: "hidden",
-                border: "1px solid rgba(192, 132, 252, 0.45)",
-              }}
-            >
-              <div
-                style={{
-                  width: `${dignityPct}%`,
-                  height: "100%",
-                  background:
-                    dignityPct < 30
-                      ? "linear-gradient(90deg, #dc2626, #f43f5e)"
-                      : "linear-gradient(90deg, #7c3aed, #c084fc)",
-                  transition: "width 0.12s ease-out",
-                }}
-              />
-            </div>
-          </div>
+          {mode === "dihadi" ? (
+            <>
+              <div style={statCardStyle}>
+                <span style={statLabelStyle}>DIHADI</span>
+                <span style={{ ...statValStyle, color: "#fde047" }}>
+                  ₹{stats.dihadiEarned}
+                </span>
+              </div>
+              <div style={statCardStyle}>
+                <span style={statLabelStyle}>SHIFTS</span>
+                <span style={{ ...statValStyle, color: "#34d399" }}>
+                  {stats.dihadiShifts}
+                </span>
+              </div>
+              <div style={statCardStyle}>
+                <span style={statLabelStyle}>TASK</span>
+                <span
+                  style={{
+                    ...statValStyle,
+                    fontSize: "14px",
+                    color:
+                      stats.dihadiTask === "slacking" ? "#ff3b5c" : "#38bdf8",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {stats.dihadiTask}
+                </span>
+              </div>
+              <div style={{ minWidth: "165px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "11px",
+                    fontWeight: 800,
+                    marginBottom: "4px",
+                    color: "#fef08a",
+                  }}
+                >
+                  <span>WORK MOTIVATION</span>
+                  <span>{stats.motivation}%</span>
+                </div>
+                <div
+                  style={{
+                    width: "100%",
+                    height: "12px",
+                    background: "#1b1228",
+                    borderRadius: "999px",
+                    overflow: "hidden",
+                    border: "1px solid rgba(250, 204, 21, 0.45)",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${stats.motivation}%`,
+                      height: "100%",
+                      background:
+                        stats.motivation < 30
+                          ? "linear-gradient(90deg, #dc2626, #f43f5e)"
+                          : "linear-gradient(90deg, #d97706, #fde047)",
+                      transition: "width 0.12s ease-out",
+                    }}
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={statCardStyle}>
+                <span style={statLabelStyle}>WHOOPS</span>
+                <span style={{ ...statValStyle, color: "#fde047" }}>
+                  {stats.whoops}
+                </span>
+              </div>
+              <div style={statCardStyle}>
+                <span style={statLabelStyle}>COMBO</span>
+                <span
+                  style={{
+                    ...statValStyle,
+                    color: stats.combo >= 5 ? "#ff3b5c" : "#fb923c",
+                  }}
+                >
+                  x{stats.combo}
+                </span>
+              </div>
+              <div style={statCardStyle}>
+                <span style={statLabelStyle}>GROUNDED</span>
+                <span style={{ ...statValStyle, color: "#c084fc" }}>
+                  {stats.groundedCount}
+                </span>
+              </div>
+              <div style={{ minWidth: "165px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "11px",
+                    fontWeight: 800,
+                    marginBottom: "4px",
+                    color: "#e9d5ff",
+                  }}
+                >
+                  <span>LULU&apos;S DIGNITY</span>
+                  <span>{dignityPct}%</span>
+                </div>
+                <div
+                  style={{
+                    width: "100%",
+                    height: "12px",
+                    background: "#1b1228",
+                    borderRadius: "999px",
+                    overflow: "hidden",
+                    border: "1px solid rgba(192, 132, 252, 0.45)",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${dignityPct}%`,
+                      height: "100%",
+                      background:
+                        dignityPct < 30
+                          ? "linear-gradient(90deg, #dc2626, #f43f5e)"
+                          : "linear-gradient(90deg, #7c3aed, #c084fc)",
+                      transition: "width 0.12s ease-out",
+                    }}
+                  />
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </header>
 
@@ -2866,12 +4170,13 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           aspectRatio: "1100 / 600",
           borderRadius: "16px",
           overflow: "hidden",
-          border: stats.bloodMoon
-            ? "2.5px solid #ff2442"
-            : "2px solid rgba(255, 255, 255, 0.14)",
-          boxShadow: stats.bloodMoon
-            ? "0 0 42px rgba(255, 36, 66, 0.35)"
-            : "0 20px 50px rgba(0, 0, 0, 0.65)",
+          border:
+            mode === "dihadi"
+              ? "2.5px solid #f59e0b"
+              : stats.bloodMoon
+                ? "2.5px solid #ff2442"
+                : "2px solid rgba(255, 255, 255, 0.14)",
+          boxShadow: "0 20px 50px rgba(0, 0, 0, 0.65)",
           cursor: "crosshair",
           touchAction: "none",
         }}
@@ -2882,11 +4187,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
-          style={{
-            width: "100%",
-            height: "100%",
-            display: "block",
-          }}
+          style={{ width: "100%", height: "100%", display: "block" }}
         />
 
         <div
@@ -2898,22 +4199,86 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
             borderRadius: "999px",
             fontSize: "12px",
             fontWeight: 800,
-            background: stats.inRange
-              ? "rgba(220, 38, 38, 0.9)"
-              : "rgba(15, 10, 24, 0.72)",
-            color: stats.inRange ? "#fff" : "#cbd5e1",
-            border: stats.inRange
-              ? "1px solid #fde047"
-              : "1px solid rgba(255,255,255,0.15)",
+            background:
+              mode === "dihadi" && stats.dihadiTask === "slacking"
+                ? "rgba(220, 38, 38, 0.94)"
+                : stats.inRange
+                  ? "rgba(220, 38, 38, 0.9)"
+                  : "rgba(15, 10, 24, 0.76)",
+            color: "#ffffff",
+            border:
+              stats.inRange || stats.dihadiTask === "slacking"
+                ? "1px solid #fde047"
+                : "1px solid rgba(255,255,255,0.18)",
             pointerEvents: "none",
           }}
         >
-          {stats.inRange
-            ? "IN BELT RANGE! CLICK / SPACE TO WHOOP!"
-            : "CHASE LULU • F = APEX SHOOT • H = HYPE BOOST"}
+          {mode === "dihadi"
+            ? stats.dihadiTask === "slacking"
+              ? "LULU IS SLACKING ON ROBLOX! WHACK HIM BACK TO DIHADI!"
+              : "CLICK STATIONS (1 / 2 / 3) TO ASSIGN DIHADI • WHACK LULU TO BOOST SPEED!"
+            : stats.inRange
+              ? "IN BELT RANGE! CLICK / SPACE TO ATTACK!"
+              : "CHASE LULU • F = APEX SHOOT • B = FRAUDLUND BALLOON • H = HYPE"}
         </div>
       </div>
 
+      {/* Dihadi Task Quick-Controls Bar when in Dihadi Mode */}
+      {mode === "dihadi" && (
+        <section
+          style={{
+            width: "100%",
+            maxWidth: "1100px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            background: "rgba(38, 22, 8, 0.9)",
+            border: "1.5px solid rgba(251, 191, 36, 0.45)",
+            borderRadius: "14px",
+            padding: "10px 16px",
+          }}
+        >
+          <span style={{ fontSize: "13px", fontWeight: 900, color: "#fde047" }}>
+            ASSIGN BIHAR DIHADI JOB:
+          </span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <button
+              type="button"
+              onClick={() => assignDihadiTask("bricks")}
+              style={btnStyle(
+                stats.dihadiTask === "bricks" ? "#dc2626" : "#451a03",
+                "#fef3c7"
+              )}
+            >
+              [1] Carry Bricks (+₹150)
+            </button>
+            <button
+              type="button"
+              onClick={() => assignDihadiTask("cement")}
+              style={btnStyle(
+                stats.dihadiTask === "cement" ? "#0284c7" : "#451a03",
+                "#e0f2fe"
+              )}
+            >
+              [2] Mix Cement (+₹200)
+            </button>
+            <button
+              type="button"
+              onClick={() => assignDihadiTask("rails")}
+              style={btnStyle(
+                stats.dihadiTask === "rails" ? "#059669" : "#451a03",
+                "#d1fae5"
+              )}
+            >
+              [3] Fix Bihar Rails (+₹250)
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Main Tactile Controls Bar */}
       <section
         style={{
           width: "100%",
@@ -2950,7 +4315,7 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           </button>
           <button
             type="button"
-            onClick={triggerWolfJump}
+            onClick={triggerHeroJump}
             style={btnStyle("#272136", "#e2e8f0")}
           >
             Jump (W)
@@ -2958,35 +4323,83 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           <button
             type="button"
             onPointerDown={startCharge}
-            onPointerUp={releaseSwing}
+            onPointerUp={releaseAttack}
             onPointerLeave={() => {
-              if (gameRef.current.wolf.state === "charging") releaseSwing();
+              const g = gameRef.current;
+              if (
+                g.wolf.state === "charging" ||
+                g.apex.charging ||
+                g.fraudlund.charging
+              ) {
+                releaseAttack();
+              }
             }}
             style={{
-              ...btnStyle("#dc2626", "#ffffff"),
+              ...btnStyle(
+                hero === "wolf"
+                  ? "#dc2626"
+                  : hero === "apex"
+                    ? "#059669"
+                    : "#0284c7",
+                "#ffffff"
+              ),
               border: "2px solid #fde047",
-              boxShadow: "0 0 18px rgba(220, 38, 38, 0.45)",
-              minWidth: "190px",
+              minWidth: "200px",
             }}
           >
-            {stats.chargePercent > 15
-              ? `CHARGING BELT ${stats.chargePercent}%`
-              : "BELT WHOOP! (Hold = Mega)"}
+            {primaryActionLabel}
           </button>
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           <button
             type="button"
-            onClick={triggerBloodMoon}
-            style={btnStyle(
-              stats.bloodMoon ? "#be123c" : "#4c0519",
-              "#ffe4e6"
-            )}
+            onClick={() => triggerApexShoot(1)}
+            style={btnStyle("#047857", "#ecfdf5")}
           >
-            {stats.bloodMoon
-              ? `Blood Moon Active (${stats.bloodMoonTimer}s)`
-              : `Blood Moon (R) ${stats.rage}%`}
+            Apex Shoot (F)
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerFraudlundThrow(false)}
+            style={btnStyle("#0369a1", "#e0f2fe")}
+          >
+            Water Balloon (B)
+          </button>
+          <button
+            type="button"
+            onClick={triggerApexHype}
+            style={btnStyle(stats.hypeActive ? "#059669" : "#065f46", "#ecfdf5")}
+          >
+            {stats.hypeActive ? `Hype (${stats.hypeTimer}s)` : "Hype (H)"}
+          </button>
+          {mode === "arena" && (
+            <button
+              type="button"
+              onClick={triggerBloodMoon}
+              style={btnStyle(
+                stats.bloodMoon ? "#be123c" : "#4c0519",
+                "#ffe4e6"
+              )}
+            >
+              {stats.bloodMoon
+                ? `Blood Moon (${stats.bloodMoonTimer}s)`
+                : `Blood Moon (R) ${stats.rage}%`}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onChangeMode(mode === "arena" ? "dihadi" : "arena")}
+            style={btnStyle("#b45309", "#fef3c7")}
+          >
+            {mode === "arena" ? "Switch: Dihadi Mode" : "Switch: Arena Mode"}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSelect}
+            style={btnStyle("#4338ca", "#e0e7ff")}
+          >
+            Characters
           </button>
           <button
             type="button"
@@ -2997,33 +4410,10 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           </button>
           <button
             type="button"
-            onClick={triggerApexShoot}
-            style={{
-              ...btnStyle("#047857", "#ecfdf5"),
-              border: "1.5px solid #fde047",
-              boxShadow: "0 0 14px rgba(16, 185, 129, 0.38)",
-            }}
-          >
-            Apex Shoot! (F)
-          </button>
-          <button
-            type="button"
-            onClick={triggerApexHype}
-            style={{
-              ...btnStyle(stats.hypeActive ? "#059669" : "#065f46", "#ecfdf5"),
-              border: "1.5px solid #34d399",
-            }}
-          >
-            {stats.hypeActive
-              ? `Apex Hype Boost (${stats.hypeTimer}s)`
-              : "Apex Cheer! (H)"}
-          </button>
-          <button
-            type="button"
             onClick={triggerTauntVoiceline}
             style={btnStyle("#9333ea", "#faf5ff")}
           >
-            Voiceline (V)
+            Voice Line (V)
           </button>
           <button
             type="button"
@@ -3061,15 +4451,14 @@ function DeadRails2DGame({ onReplayIntro }: { onReplayIntro: () => void }) {
           fontSize: "13px",
           color: "#9ca3af",
           textAlign: "center",
-          maxWidth: "820px",
+          maxWidth: "880px",
         }}
       >
-        Controls: <strong>A / D</strong> or <strong>Arrow Keys</strong> to chase Lulu •{" "}
-        <strong>Click / Tap / Space</strong> to snap the belt •{" "}
-        <strong>Hold Click or Space</strong> to charge a <strong>MEGA BELT WHOOP</strong> •{" "}
-        <strong>F</strong> or click <strong>Apex</strong> to shoot Lulu •{" "}
-        <strong>H</strong> for Hype Boost • <strong>V</strong> for voicelines •{" "}
-        <strong>R</strong> for Blood Moon!
+        Controls: <strong>A / D</strong> or <strong>Arrows</strong> to move{" "}
+        <strong>{HERO_DISPLAY[hero]}</strong> •{" "}
+        <strong>Click / Space</strong> to attack (Hold = Charged Attack!) •{" "}
+        <strong>F</strong> = Apex Rifle • <strong>B</strong> = Fraudlund Water
+        Balloon • <strong>1 / 2 / 3</strong> in Dihadi Mode to assign Bihar work!
       </footer>
     </main>
   );
