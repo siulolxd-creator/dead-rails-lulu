@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { LULU_IMAGE_DATA_URL } from "./luluImage";
 
 export type HeroId = "wolf" | "apex" | "fraudlund";
-export type GameMode = "arena" | "dihadi" | "backstory";
+export type GameMode = "arena" | "dihadi" | "backstory" | "sohel";
 
 interface CharacterSelectScreenProps {
   initialHero: HeroId;
@@ -716,6 +716,31 @@ export default function CharacterSelectScreen({
               Rainy Mumbai slums, Discord, forced CS, tuition &amp; crying to sleep
             </div>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedMode("sohel")}
+            style={{
+              background:
+                selectedMode === "sohel" ? "#be123c" : "rgba(255,255,255,0.06)",
+              color: "#ffffff",
+              border:
+                selectedMode === "sohel"
+                  ? "2px solid #fde047"
+                  : "1px solid rgba(255,255,255,0.16)",
+              borderRadius: "12px",
+              padding: "10px 16px",
+              cursor: "pointer",
+              textAlign: "left",
+            }}
+          >
+            <div style={{ fontSize: "14px", fontWeight: 900 }}>
+              4. Lulu sad past with Sohel (2:00 Anime)
+            </div>
+            <div style={{ fontSize: "11px", opacity: 0.85 }}>
+              The Pier at Dusk • Captain Sohel, Sharwil Pani Puri &amp; Apex Fire Ambush
+            </div>
+          </button>
         </div>
 
         <button
@@ -723,9 +748,11 @@ export default function CharacterSelectScreen({
           onClick={handleLaunch}
           style={{
             background:
-              selectedMode === "backstory"
-                ? "linear-gradient(135deg, #4f46e5, #0ea5e9)"
-                : "linear-gradient(135deg, #ef4444, #f59e0b)",
+              selectedMode === "sohel"
+                ? "linear-gradient(135deg, #be123c, #f59e0b)"
+                : selectedMode === "backstory"
+                  ? "linear-gradient(135deg, #4f46e5, #0ea5e9)"
+                  : "linear-gradient(135deg, #ef4444, #f59e0b)",
             color: "#ffffff",
             border: "2px solid #fef08a",
             borderRadius: "12px",
@@ -736,9 +763,11 @@ export default function CharacterSelectScreen({
             boxShadow: "0 0 24px rgba(245, 158, 11, 0.45)",
           }}
         >
-          {selectedMode === "backstory"
-            ? "WATCH LULU'S BACKSTORY (2:06) →"
-            : `PLAY AS ${HERO_CARDS.find((c) => c.id === selectedHero)?.name.toUpperCase()} →`}
+          {selectedMode === "sohel"
+            ? "WATCH LULU SAD PAST WITH SOHEL →"
+            : selectedMode === "backstory"
+              ? "WATCH LULU'S BACKSTORY (2:06) →"
+              : `PLAY AS ${HERO_CARDS.find((c) => c.id === selectedHero)?.name.toUpperCase()} →`}
         </button>
       </section>
     </main>
